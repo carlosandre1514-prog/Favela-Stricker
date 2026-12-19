@@ -2222,7 +2222,6 @@ void tracoRaio(ParticleSystem& ps, glm::vec3 p0, glm::vec3 p1, float largura, fl
 }  // namespace
 
 static void tiroEnergia(Engine* e, Emitter& em, glm::vec3 boca, glm::vec3 dir) {
-    em.atirou = true;  // conta como "fez alguma coisa": a arma parada volta e o relógio dos 2 minutos zera
     em.pulso = 1.f;    // veias e núcleo acendem forte e apagam
     em.calor = std::min(1.f, em.calor + 0.14f);
     const glm::vec3 roxo = srgbLin(em.corEnergia), lilas = srgbLin(glm::vec3(0.86f, 0.74f, 1.f));
@@ -2244,18 +2243,6 @@ static void tiroEnergia(Engine* e, Emitter& em, glm::vec3 boca, glm::vec3 dir) {
     a.pos = boca + dir * (0.03f / kEsc); a.life = 0.14f; a.size0 = 0.02f; a.size1 = 0.13f * k;
     a.color0 = glm::vec4(lilas * 2.2f, 0.9f); a.color1 = glm::vec4(roxo, 0.f); a.shape = PS_Ring;
     e->particles.emit(a);
-    // faíscas: a maioria roxa, algumas lilás quase brancas, saindo em cone para a frente
-    for (int i = 0; i < 16; ++i) {
-        ParticleSpawn s;
-        s.pos = boca;
-        s.vel = (dir * e->fxRng.range(1.5f, 5.f) + glm::vec3(e->fxRng.range(-0.9f, 0.9f), e->fxRng.range(-0.9f, 0.9f), e->fxRng.range(-0.9f, 0.9f))) / kEsc;
-        s.life = e->fxRng.range(0.18f, 0.42f);
-        const glm::vec3 cor = i % 4 ? roxo : lilas;
-        s.size0 = e->fxRng.range(8.f, 16.f) * 0.000478f; s.size1 = s.size0 * 0.25f;
-        s.color0 = glm::vec4(cor * 2.4f, 1.f); s.color1 = glm::vec4(cor, 0.f);
-        s.shape = PS_Star; s.drag = 2.f;
-        e->particles.emit(s);
-    }
     // a energia sai do núcleo e corre pela arma até a boca do cano (um raio curto a cada tiro)
     if (em.luzPos != glm::vec3(0.f) && glm::distance(em.luzPos, boca) < 1.2f) {
         std::vector<glm::vec3> pts;
@@ -2292,17 +2279,6 @@ static void impactoEnergia(Engine* e, Emitter& em, glm::vec3 hit, glm::vec3 dir)
     ParticleSpawn r = g;
     r.life = 0.2f; r.size0 = 0.03f; r.size1 = 0.32f; r.color0 = glm::vec4(lilas * 1.8f, 0.8f); r.color1 = glm::vec4(roxo, 0.f); r.shape = PS_Ring;
     e->particles.emit(r);
-    for (int i = 0; i < 10; ++i) {
-        ParticleSpawn s;
-        s.pos = p;
-        s.vel = (-dir * e->fxRng.range(0.5f, 2.f) + glm::vec3(e->fxRng.range(-1.5f, 1.5f), e->fxRng.range(-0.5f, 2.f), e->fxRng.range(-1.5f, 1.5f))) / kEsc;
-        s.life = e->fxRng.range(0.25f, 0.5f);
-        s.size0 = e->fxRng.range(7.f, 13.f) * 0.000478f; s.size1 = s.size0 * 0.3f;
-        const glm::vec3 cor = i % 3 ? roxo : lilas;
-        s.color0 = glm::vec4(cor * 2.2f, 1.f); s.color1 = glm::vec4(cor, 0.f);
-        s.shape = PS_Star; s.drag = 1.8f; s.gravity = 2.5f / kEsc;  // caem
-        e->particles.emit(s);
-    }
     addFlash(e, {p, roxo, 6.f, 1.6f}, 0.1f);
 }
 
@@ -2325,184 +2301,57 @@ void atualizarEnergia(Engine* e, float dt) {
             }
         em.timer += dt;
         const float t = em.timer;
-        // 2 minutos parada na mão (o dono não anda e ninguém atira com ela): a arma se estilhaça
-        {
-            glm::vec3 pos(0.f);
-            bool temDono = false;
-            const Scene::Handle eu = Scene::handleOf(*o);
-            for (const CharacterInfo& c : e->characters)
-                if (c.weapon.index == eu.index && c.weapon.gen == eu.gen)
-                    if (GameObject* r = e->scene.get(c.root)) { pos = r->transform.worldPosition(); temDono = true; break; }
-            const bool andou = temDono && glm::distance(pos, em.posParado) > 0.15f;
-            if (andou) em.posParado = pos;
-            if (andou || em.atirou) {
-                em.parado = 0.f;
-                if (em.ativT >= 0.f && em.ativT < 2.7f) {  // no meio do estilhaço: volta rápido
-                    const float T = em.ativT;
-                    em.fragVolta = suave(0.55f, 1.15f, T) * (1.f - suave(1.9f, 2.7f, T));
-                    em.flareVolta = suave(0.7f, 1.f, T) * (1.f - suave(1.2f, 2.2f, T));
-                    em.volta = 0.25f;
-                    em.ativT = -1.f;
-                    em.ondaT = -1.f;
-                    em.ativo = true;
-                }
-            } else if (temDono && em.ativT < 0.f && em.volta <= 0.f) {
-                em.parado += dt;
-                if (em.parado >= 120.f) { em.parado = 0.f; em.ativT = 0.f; em.nivel = 0.35f; }
-            }
-            em.atirou = false;
-        }
-        // ativação: sobe a energia, a arma se solta em pedaços (libera o núcleo), a onda passa e tudo volta
-        float frag = 0.f, flare = 0.f;
-        if (em.volta > 0.f) {  // voltando rápido ao normal (atirou ou andou no meio)
-            em.volta = std::max(0.f, em.volta - dt);
-            const float k = suave(0.f, 0.25f, em.volta);
-            frag = em.fragVolta * k;
-            flare = em.flareVolta * k;
-            em.nivel = 1.f;
-        } else if (em.ativT >= 0.f) {
-            em.ativT += dt;
-            const float T = em.ativT;
-            em.nivel = 0.35f + 0.65f * suave(0.f, 0.8f, T);
-            frag = suave(0.55f, 1.15f, T) * (1.f - suave(1.9f, 2.7f, T));
-            flare = suave(0.7f, 1.f, T) * (1.f - suave(1.2f, 2.2f, T));
-            if (T > 0.85f && T - dt <= 0.85f) em.ondaT = 0.f;
-            if (T > 2.9f) { em.ativT = -1.f; em.ativo = true; }
-        } else {
-            em.nivel += ((em.ativo ? 1.f : 0.35f) - em.nivel) * std::min(1.f, dt * 2.f);
-        }
         // tiro: as veias acendem (pulso) e, com a rajada, correm mais quentes (calor); os dois apagam sozinhos
         em.pulso = std::max(0.f, em.pulso - dt * 9.f);
         em.calor = std::max(0.f, em.calor - dt * 0.45f);
-        const float veia = em.nivel * (0.85f + 0.15f * std::sin(t * (2.3f + 6.f * em.calor))) + 0.5f * em.pulso + 0.45f * em.calor;
+        const float veia = 0.85f + 0.15f * std::sin(t * (2.3f + 6.f * em.calor)) + 0.5f * em.pulso + 0.45f * em.calor;
         Scene::forEachInSubtree(*o, [&](GameObject& p) {
             if (!p.meshRenderer) return;
-            e->renderer.setEnergia(p.meshRenderer->material, glm::vec4(veia, frag, 1.f, 0.f));
+            e->renderer.setEnergia(p.meshRenderer->material, glm::vec4(veia, 0.f, 1.f, 0.f));
             e->renderer.setEmissive(p.meshRenderer->material, glm::vec3(em.emiBase * (0.5f + 0.5f * veia)));
         });
         const glm::mat4 M = o->transform.world() * em.rel;
         const float ws = glm::length(glm::vec3(M[0]));
         const glm::vec3 centroArma = glm::vec3(M * glm::vec4(0.f, em.nucleo.y, em.nucleo.z, 1.f));
         if (glm::distance(cam, centroArma) > 30.f) return;  // longe: só a pintura
-        ParticleSystem& ps = e->particles;
-        Rng& r = e->fxRng;
-        const glm::vec3 cor = srgbLin(em.corEnergia);
-        const float vida1 = dt * 1.05f;  // partículas de um quadro (núcleo, cristais): redesenhadas a cada quadro
-
-        // núcleo, dos dois lados do disco (como um adesivo virado para fora: some quando visto de lado)
-        const float tamNuc = (0.55f + 0.45f * em.nivel + 0.9f * flare + 0.35f * em.pulso + 0.2f * em.calor) * (1.f + 0.05f * std::sin(t * 5.f));
-        const float forcaNuc = 0.45f + 0.45f * em.nivel + 0.6f * flare + 0.4f * em.pulso;
-        for (int lado = -1; lado <= 1; lado += 2) {
-            const glm::vec3 pos = glm::vec3(M * glm::vec4(lado * (em.nucleo.x + 0.004f), em.nucleo.y, em.nucleo.z, 1.f));
-            const glm::vec3 nrm = glm::normalize(glm::vec3(M * glm::vec4(float(lado), 0.f, 0.f, 0.f)));
-            const float frente = glm::dot(nrm, glm::normalize(cam - pos));
-            const float vis = suave(0.f, 0.35f, frente);
-            if (vis <= 0.f) continue;
-            ParticleSpawn s;
-            s.pos = pos; s.life = vida1; s.size0 = s.size1 = 0.1f / kEsc * tamNuc * ws;
-            s.color0 = s.color1 = glm::vec4(srgbLin(glm::vec3(0.69f, 0.42f, 1.f)), forcaNuc * vis);
-            s.shape = PS_Nucleo; s.seed = std::fmod(t, 600.f);
-            ps.emit(s);
-        }
+        // o núcleo é um brilho neon pintado na própria arma (pbr.frag, em volta de uEnergiaNuc): anda junto com ela,
+        // sem atraso quando a câmera mexe. Aqui só a luz roxa que ele joga em volta.
         em.luzPos = centroArma;
-        em.luzEnergia = (0.8f + 1.6f * em.nivel + 5.f * flare + 2.5f * em.pulso + 1.2f * em.calor) * (0.85f + 0.15f * std::sin(t * 7.f));
+        em.luzEnergia = (2.4f + 2.5f * em.pulso + 1.2f * em.calor) * (0.92f + 0.08f * std::sin(t * 7.f));
 
-        // onda de choque saindo do núcleo
-        if (em.ondaT >= 0.f) {
-            em.ondaT += dt;
-            const float k = em.ondaT / 0.9f;
-            if (k >= 1.f) em.ondaT = -1.f;
-            else {
-                const float raio = 0.5f * (0.4f + 4.2f * k) * (0.5f + 0.35f * k) / kEsc * ws;
-                ParticleSpawn s;
-                s.pos = centroArma; s.life = vida1; s.size0 = s.size1 = raio / 0.72f;
-                s.color0 = s.color1 = glm::vec4(srgbLin(glm::vec3(0.75f, 0.55f, 1.f)) * 1.6f, 0.6f * (1.f - k));
-                s.shape = PS_Ring;
-                ps.emit(s);
-            }
-            if (em.ondaT >= 0.f && em.ondaT <= dt * 1.01f) {  // chuva de faíscas no começo da onda
-                glm::vec3 p, n;
-                for (int i = 0; i < 90; ++i)
-                    if (pontoEnergia(em, r, M, p, n)) {
-                        ParticleSpawn s;
-                        s.pos = p; s.vel = n * r.range(1.2f, 3.4f) / kEsc * ws;
-                        s.life = r.range(0.6f, 1.2f);
-                        const glm::vec3 c = i % 4 ? srgbLin(glm::vec3(0.72f, 0.48f, 1.f)) : glm::vec3(1.f);
-                        s.size0 = r.range(6.f, 15.f) * 0.000478f * ws; s.size1 = s.size0 * 0.3f;
-                        s.color0 = glm::vec4(c * 1.6f, 1.f); s.color1 = glm::vec4(c, 0.f);
-                        s.shape = PS_Star; s.drag = 1.6f; s.gravity = -0.052f;
-                        ps.emit(s);
-                    }
-            }
-        }
-
-        // cristais orbitando (abrem na ativação)
-        {
-            const float abre = 0.6f + 0.4f * em.nivel + 0.9f * frag;
-            const float brilho = 0.25f + 0.6f * em.nivel + 1.2f * flare;
-            for (int i = 0; i < 28; ++i) {
-                auto h = [&](int k) { uint32_t x = uint32_t(i * 7919 + k * 104729 + 17); x ^= x >> 13; x *= 0x5bd1e995u; x ^= x >> 15; return (x & 0xffffff) / float(0x1000000); };
-                const float a0 = h(0) * 6.283f, rf = 0.7f + h(1) * 0.6f, hf = (h(2) - 0.5f) * 1.6f;
-                const float sp = (0.25f + h(3) * 0.6f) * (h(4) < 0.5f ? 1.f : -1.f), ph = h(5) * 6.283f, sz = 0.6f + h(6) * 0.9f, tw = 0.4f + h(7) * 1.6f;
-                const float a = a0 + t * sp * (0.6f + 0.8f * em.nivel);
-                const glm::vec3 lp(std::cos(a) * 0.32f * rf * abre / kEsc, (hf * 0.36f * abre + std::sin(t * 1.3f + ph) * 0.04f) / kEsc,
-                                   0.1f + std::sin(a) * 1.25f * rf * abre / kEsc);
-                ParticleSpawn s;
-                s.pos = glm::vec3(M * glm::vec4(lp, 1.f)); s.life = vida1;
-                s.size0 = s.size1 = 0.045f * sz * (0.6f + 0.4f * em.nivel) / kEsc * ws;
-                s.rot = t * tw + ph;
-                // cristal claro (no artefato a luz do ambiente reflete nas faces); acende roxo no clarão da ativação
-                const glm::vec3 c = glm::mix(glm::vec3(0.86f, 0.80f, 1.f), srgbLin(glm::vec3(0.62f, 0.30f, 1.f)) * 1.4f, std::min(1.f, flare * 0.7f));
-                s.color0 = s.color1 = glm::vec4(c, 0.95f);
-                s.shape = PS_Shard; s.additive = false;
-                ps.emit(s);
-                ParticleSpawn g = s;  // brilho roxo do cristal
-                g.size0 = g.size1 = s.size0 * 1.6f; g.color0 = g.color1 = glm::vec4(cor * 0.25f * brilho, 1.f); g.shape = PS_Glow; g.additive = true;
-                ps.emit(g);
-            }
-        }
-
-        // raios na peça: trocam 24 vezes por segundo; mais e maiores com a energia alta
+        // raios na peça (só eles: sem cristais nem partículas). O desenho troca 24 vezes por segundo e fica guardado
+        // no espaço do modelo; a cada quadro é redesenhado na posição atual da arma (colado nela, sem rastro).
+        Rng& r = e->fxRng;
         em.accArcos += dt;
-        if (em.accArcos > 1.f / 24.f) {
+        if (em.accArcos > 1.f / 24.f || em.raios.empty()) {
             em.accArcos = 0.f;
-            const int n = int(std::round(1.f + 6.f * em.nivel + 14.f * frag));
+            em.raios.clear();
+            const glm::mat4 I(1.f);
             glm::vec3 A, B, nA, nB;
-            std::vector<glm::vec3> pts;
-            for (int k = 0; k < n; ++k) {
-                if (!pontoEnergia(em, r, M, A, nA)) break;
+            std::vector<glm::vec3> pts, p2;
+            for (int k = 0; k < 7; ++k) {
+                if (!pontoEnergia(em, r, I, A, nA)) break;
                 int tent = 0;
-                do { pontoEnergia(em, r, M, B, nB); ++tent; } while (glm::distance(A, B) > 0.55f / kEsc * ws && tent < 10);
+                do { pontoEnergia(em, r, I, B, nB); ++tent; } while (glm::distance(A, B) > 0.55f / kEsc && tent < 10);
                 const float len = glm::distance(A, B);
-                if (len < 0.02f / kEsc * ws) continue;
+                if (len < 0.02f / kEsc) continue;
                 const glm::vec3 meio = (A + B) * 0.5f + nA * len * 0.3f;
-                pts.clear();
+                pts.clear(); p2.clear();
                 zigue(r, A, meio, len * 0.18f, 2, pts);
-                std::vector<glm::vec3> p2;
                 zigue(r, meio, B, len * 0.18f, 2, p2);
                 pts.insert(pts.end(), p2.begin() + 1, p2.end());
-                const float I = 0.45f + 0.55f * r.f();
-                for (size_t i = 0; i + 1 < pts.size(); ++i)
-                    tracoRaio(ps, pts[i], pts[i + 1], 0.014f / kEsc * ws * 2.f, I, srgbLin(glm::vec3(0.79f, 0.63f, 1.f)), 1.f / 24.f);
+                const float forca = 0.45f + 0.55f * r.f();
+                for (size_t i = 0; i + 1 < pts.size(); ++i) {
+                    em.raios.push_back(glm::vec4(pts[i], forca));
+                    em.raios.push_back(glm::vec4(pts[i + 1], forca));
+                }
             }
         }
-
-        // partículas de energia saindo da peça
-        em.accEnergia += dt * (8.f + 22.f * em.nivel);
-        glm::vec3 p, n;
-        while (em.accEnergia > 1.f) {
-            em.accEnergia -= 1.f;
-            if (!pontoEnergia(em, r, M, p, n)) break;
-            ParticleSpawn s;
-            s.pos = p;
-            s.vel = (n * r.range(0.12f, 0.37f) + glm::vec3(0.f, 0.15f, 0.f)) / kEsc * ws;
-            s.life = r.range(1.f, 1.9f);
-            const glm::vec3 c = srgbLin(hsl(0.76f + r.f() * 0.05f, 1.f, 0.55f + r.f() * 0.2f));
-            s.size0 = r.range(4.f, 11.f) * 0.000478f * ws; s.size1 = s.size0 * 0.4f;
-            s.color0 = glm::vec4(c * 1.4f, 1.f); s.color1 = glm::vec4(c * 0.8f, 0.f);
-            s.shape = PS_Star; s.drag = 1.6f; s.gravity = -0.052f * ws;
-            ps.emit(s);
-        }
+        const float vida1 = dt * 0.5f;  // some na próxima atualização: cada quadro desenha os raios só uma vez
+        const glm::vec3 corRaio = srgbLin(glm::vec3(0.79f, 0.63f, 1.f));
+        for (size_t i = 0; i + 1 < em.raios.size(); i += 2)
+            tracoRaio(e->particles, glm::vec3(M * glm::vec4(glm::vec3(em.raios[i]), 1.f)), glm::vec3(M * glm::vec4(glm::vec3(em.raios[i + 1]), 1.f)),
+                      0.014f / kEsc * ws * 2.f, em.raios[i].w, corRaio, vida1);
     });
 }
 

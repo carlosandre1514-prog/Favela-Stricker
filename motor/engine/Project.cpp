@@ -391,20 +391,10 @@ void applyMaterialTo(Engine* e, GameObject& g, bool subtree, const json& spec) {
                 em.emiBase = forcaEmi;
                 em.rimBase = aura;
             }
-            if (energia && g.emitter) {  // a arma acabou de aparecer: a ativação começa
+            if (energia && g.emitter) {  // skin de energia: veias, brilho fixo no núcleo e raios na peça
                 Emitter& em = *g.emitter;
                 em.energia = true;
-                // aparece já ativa (energia ligada); estilhaçar é só depois de 2 minutos parada (atualizarEnergia).
-                // ENERGIA_ESTILHACA (testes): estilhaça já ao aparecer
-                const bool jaAbre = std::getenv("ENERGIA_ESTILHACA") != nullptr;
-                em.ativo = true;
-                em.ativT = jaAbre ? 0.f : -1.f;
-                em.nivel = 1.f;
-                em.parado = 0.f;
-                em.volta = 0.f;
-                em.atirou = false;
-                em.posParado = glm::vec3(1e9f);
-                em.ondaT = -1.f;
+                em.raios.clear();
                 em.nucleo = eNuc;
                 em.corEnergia = eCor;
                 em.pontos = ePontos;

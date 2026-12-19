@@ -16,6 +16,7 @@ in vec3 vCelula;
 flat in vec3 vCelulaTri;
 uniform vec4 uEnergia;
 uniform vec3 uEnergiaCor;
+uniform vec3 uEnergiaNuc;  // centro do núcleo (espaço do modelo; o disco atravessa a arma no eixo x)
 flat in uint vCut;
 
 uniform sampler2D uAlbedoMap;
@@ -304,6 +305,12 @@ void main() {
         float v = (linha * 1.9 + brilhoV * 0.5) * pulso * uEnergia.x * (0.2 + 0.8 * escuro);
         color += uEnergiaCor * (v / (1.0 + v)) * 1.1 + vec3(1.0) * pow(A, 60.0) * 0.35 * uEnergia.x * (0.2 + 0.8 * escuro);
         color += uEnergiaCor * smoothstep(0.02, 0.4, vSolto) * (0.5 + pow(A, 6.0) * 2.5);
+        // núcleo: brilho neon fixo pintado na arma (anda junto com ela): miolo claro, anel roxo e um halo em volta
+        float dn = length((vObjPos - uEnergiaNuc).yz);
+        float miolo = 1.0 - smoothstep(0.006, 0.016, dn);
+        float anel = 1.0 - smoothstep(0.012, 0.026, dn);
+        float halo = exp(-dn * dn / (2.0 * 0.03 * 0.03));
+        color += mix(uEnergiaCor, vec3(1.0), 0.55) * miolo * 2.2 + uEnergiaCor * (anel * 2.0 + halo * 0.45) * (0.85 + 0.15 * uEnergia.x);
     }
     if (uRim.a > 0.0) {  // aura: as bordas vistas de lado acendem, com um pulso suave que corre pela arma
         float borda = pow(1.0 - clamp(abs(dot(Nv, V)), 0.0, 1.0), 3.0);

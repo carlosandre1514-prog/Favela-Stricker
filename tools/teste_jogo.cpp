@@ -451,17 +451,6 @@ int main(int argc, char** argv) {
                 std::printf("  %2d min de partida: %.1f h\n", min, engine_get_time_of_day(e));
             }
         }
-        if (std::getenv("PARADO")) {  // skin de energia: 2 minutos parado -> estilhaça; atirou no meio -> volta rápido
-            for (int k = 0; k < 1180; ++k) frames(e, 1, 0.1f);  // 118 s (o motor limita o quadro a 0,1 s)
-            save(out, ("parado_118s_" + nomeSkin + ".png").c_str());
-            for (int k = 0; k < 90; ++k) frames(e, 1, 1.f / 30.f);  // 121 s: abrindo
-            save(out, ("parado_121s_" + nomeSkin + ".png").c_str());
-            engine_player_fire(e);
-            frames(e, 1, 1.f / 30.f);
-            save(out, ("parado_tiro_" + nomeSkin + ".png").c_str());
-            for (int k = 0; k < 9; ++k) frames(e, 1, 1.f / 30.f);
-            save(out, ("parado_depois_" + nomeSkin + ".png").c_str());
-        }
         if (std::getenv("CORRER")) {  // correndo e atirando: o clarão tem que ficar na boca do cano
             for (int k = 0; k < 40; ++k) { engine_player_input(e, 0.f, 1.f, 1); frames(e, 1); }
             for (int k = 0; k < 3; ++k) { engine_player_input(e, 0.f, 1.f, 1); engine_player_fire(e); frames(e, 1); }
@@ -1062,7 +1051,7 @@ int main(int argc, char** argv) {
         return g_fail ? 1 : 0;
     }
     // Skin de energia (SO_ENERGIA=arma:skin, ex.: ak47:cosmica): a arma solta na cena, vista de lado como no artefato,
-    // fotografada durante a ativação (energia_<t>.png) e num tiro (energia_tiro.png). HORA (padrão 21: noite)
+    // fotografada parada em alguns instantes (energia_<t>.png) e num tiro (energia_tiro.png). HORA (padrão 21: noite)
     if (const char* sk = std::getenv("SO_ENERGIA")) {
         using nlohmann::json;
         std::string a = sk, g = a.substr(0, a.find(':')), skin = a.find(':') == std::string::npos ? "" : a.substr(a.find(':') + 1);
@@ -1072,34 +1061,6 @@ int main(int argc, char** argv) {
         const std::string arq = eng::gunModelFile(reinterpret_cast<eng::Engine*>(e), g, skin, std::getenv("ALTA") != nullptr);
         json spec = {{"tipo", "arma"}, {"arma", g}, {"pos", {0, 1.0, 0}}, {"arquivo", arq}};
         if (arq != "kit:armas/" + g) spec["textura"] = "kit:armas/skins/" + arq.substr(10) + ".jpg";
-        if (std::getenv("PARADO")) {  // um personagem segurando a arma, parado 2 minutos; depois atira no meio do estilhaço
-            json look = json::parse(jogo_aparencia_roupa(1, 0));
-            const int pid = engine_add_spec(e, json{{"tipo", "personagem"}, {"aparencia", look}, {"semente", 7}, {"pos", {0, 0, 0}}, {"rot", {0, 90, 0}}}.dump().c_str());
-            json ps = spec; ps.erase("pos"); ps["portador"] = pid;
-            if (pid < 0 || engine_add_spec(e, ps.dump().c_str()) < 0) { std::printf("  [ERRO] %s\n", engine_last_error(e)); return 1; }
-            int wid = -1;
-            eng::Engine* E = reinterpret_cast<eng::Engine*>(e);
-            for (const eng::CharacterInfo& c : E->characters)
-                if (eng::GameObject* w = E->scene.get(c.weapon)) {
-                    wid = w->id;
-                    if (arq != "kit:armas/" + g) eng::applyKitTexture(E, *w, "armas/skins/" + arq.substr(10) + ".jpg");
-                }
-            engine_set_camera(e, 0.f, 1.2f, 0.f, 0.3f, 0.1f, 1.6f);
-            for (int k = 0; k < 1180; ++k) engine_frame(e, 0.1f);  // 118 s parado
-            save(out, "parado_118s.png");
-            for (int k = 0; k < 90; ++k) engine_frame(e, 1.f / 30.f);  // 121 s: estilhaçando
-            save(out, "parado_121s.png");
-            engine_test_shot(e, wid);
-            engine_frame(e, 1.f / 30.f); engine_frame(e, 1.f / 30.f);
-            save(out, "parado_tiro.png");
-            for (int k = 0; k < 8; ++k) engine_frame(e, 1.f / 30.f);
-            save(out, "parado_depois.png");
-            for (int k = 0; k < 600; ++k) engine_frame(e, 0.1f);  // mais 60 s: ainda não (o relógio zerou no tiro)
-            save(out, "parado_60s_depois.png");
-            engine_destroy(e);
-            std::printf(g_fail ? "FALHOU\n" : "OK\n");
-            return g_fail ? 1 : 0;
-        }
         int id = engine_add_spec(e, spec.dump().c_str());
         if (id < 0) { std::printf("  [ERRO] %s\n", engine_last_error(e)); return 1; }
         engine_set_camera(e, 0.f, 1.02f, 0.f, 1.5708f + 0.18f, 0.12f, std::getenv("DIST") ? float(std::atof(std::getenv("DIST"))) : 1.25f);
