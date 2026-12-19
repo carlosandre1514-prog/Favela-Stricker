@@ -167,23 +167,17 @@ function cartaoConta() {
       <span class="xp">${n.precisa ? `${fmt(n.noNivel)} / ${fmt(n.precisa)} XP` : 'NÍVEL MÁXIMO'}</span></span>
   </button>`;
 }
-// Personagem da tela inicial: o da última partida (lado, roupa e arma com a skin equipada), que gira 360 graus
-// arrastando o dedo. Duas camadas do mesmo tamanho (tools/recortar_lobby.py), cada uma uma tira com os ângulos
-// lado a lado: o personagem na pose de segurar e a arma por cima.
-const LOBBY = { quadros: 24, largura: 682, altura: 618 };
+// Personagem da tela inicial: o da última partida (lado e roupa), só o personagem, sem arma, que gira 360 graus
+// arrastando o dedo: uma tira com os ângulos lado a lado (tools/recortar_lobby.py)
+const LOBBY = { quadros: 24, largura: 450, altura: 768 };
 let anguloBoneco = 0;  // quadro mostrado (fica onde a pessoa deixou enquanto o app está aberto)
 function bonecoInicio() {
   const u = guardado.get('ultimo', null) || { time: guardado.get('lado', 0) };
   const time = u.time === 1 ? 1 : 0;
   const roupa = ROUPAS.find((r) => r.key === u.roupa && r.time === time) || conta.roupa(time);
-  // a arma usada por último na partida (com a skin equipada dela); sem partida ainda, a que tem skin
-  const arma = ARMAS.some((a) => a.key === u.arma && a.key !== 'tt33') ? u.arma : armaInicial(time);
-  const skin = conta.skinArma(arma);
-  const comSkin = SKINS_ARMA.some((s) => s.arma === arma && s.key === skin) ? `_${skin}` : '';
   return `<div class="boneco-inicio" id="boneco" style="aspect-ratio:${LOBBY.largura} / ${LOBBY.altura};--n:${LOBBY.quadros}" role="img"
-      aria-label="${esc(roupa.nome)} com ${esc(armaPorKey(arma).nome)} · arraste para girar">
+      aria-label="${esc(roupa.nome)} · arraste para girar">
     <div class="boneco-camada" style="background-image:url(lobby/p_${roupa.key}.webp)"></div>
-    <div class="boneco-camada" style="background-image:url(lobby/a_${arma}${comSkin}.webp),url(lobby/a_${arma}.webp)"></div>
     <span class="dica-girar">⟲ arraste para girar</span></div>`;
 }
 // arrastar para os lados gira o personagem (um ângulo a cada 14 px); a dica some depois do primeiro giro

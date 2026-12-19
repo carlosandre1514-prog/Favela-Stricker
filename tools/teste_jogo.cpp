@@ -909,10 +909,11 @@ int main(int argc, char** argv) {
         std::printf(g_fail ? "FALHOU\n" : "OK\n");
         return g_fail ? 1 : 0;
     }
-    // Personagem da tela inicial (SO_LOBBY=1): em duas camadas para combinar qualquer roupa com qualquer arma/skin,
-    // em ANGULOS voltas (padrão 24, de 15 em 15 graus: a pessoa gira o personagem arrastando o dedo).
-    //   previa_p_<roupa>_<NN>.png     o personagem segurando a arma, mas com a arma escondida (a pose fica)
-    //   lobby_com/sem_<arma>_<NN>.png com e sem a arma: a diferença é só a arma (a mão por cima fica de fora)
+    // Personagem da tela inicial (SO_LOBBY=1): só o personagem, sem arma (parado, braços soltos), em ANGULOS voltas
+    // (padrão 24, de 15 em 15 graus: a pessoa gira o personagem arrastando o dedo).
+    //   previa_p_<roupa>_<NN>.png     o personagem
+    //   lobby_rcom_<roupa>__<arma>_<NN>.png (só com ARMAS_LOBBY="arma:skin,...") cada roupa com a arma: a diferença
+    //                                 para previa_p_<roupa> vira a camada a_<arma>_<roupa> (a tela inicial não usa mais)
     // LOBBY_SO=p (só roupas) ou a (só armas). Depois: python3 tools/recortar_lobby.py <saida> app/src/main/assets/lobby
     if (std::getenv("SO_LOBBY")) {
         using nlohmann::json;
@@ -928,14 +929,23 @@ int main(int argc, char** argv) {
             engine_set_quality(e, 3);  // (sem sombra no jogo: o recorte pega só o boneco) qualidade máxima, textura avançada
             camera();
             json look = json::parse(jogo_aparencia_roupa(t, k));
-            const int id = engine_add_spec(e, json{{"tipo", "personagem"}, {"aparencia", look}, {"semente", 7}, {"pos", {0, 0, 0}},
-                                                   {"rot", {0, giro, 0}}, {"arma", arma}, {"arma_tamanho", arma == "smg" ? 0.66 : 1.0}}.dump().c_str());
-            const std::string modelo = eng::gunModelFile(E, arma, skin);  // skin com modelo próprio: troca a arma
-            if (id >= 0 && modelo != "kit:armas/" + arma)
-                engine_add_spec(e, json{{"tipo", "arma"}, {"arma", arma}, {"arquivo", modelo}, {"portador", id}}.dump().c_str());
+            json spec = {{"tipo", "personagem"}, {"aparencia", look}, {"semente", 7}, {"pos", {0, 0, 0}}, {"rot", {0, giro, 0}}};
+            if (!arma.empty()) { spec["arma"] = arma; spec["arma_tamanho"] = eng::gunScale(arma); }  // sem arma: parado, braços soltos
+            const int id = engine_add_spec(e, spec.dump().c_str());
+            const std::string modelo = arma.empty() ? std::string() : eng::gunModelFile(E, arma, skin);  // skin com modelo próprio: troca a arma
+            if (id >= 0 && !arma.empty() && modelo != "kit:armas/" + arma)
+                engine_add_spec(e, json{{"tipo", "arma"}, {"arma", arma}, {"arquivo", modelo}, {"portador", id}, {"tamanho", eng::gunScale(arma, skin)}}.dump().c_str());
             if (id < 0) { std::printf("  [ERRO] %s: %s\n", arma.c_str(), engine_last_error(e)); ++g_fail; return nullptr; }
             engine_resize(e, 240, 135);  // a pose assenta em tela pequena (bem mais rápido); a foto sai no tamanho pedido
             frames(e, 40);  // a pose assenta (sempre o mesmo número de quadros: a mesma pose em todas as fotos)
+            if (arma.empty() && !E->characters.empty()) {  // parado: o mesmo instante da animação em todas as fotos
+                eng::CharacterInfo& c = E->characters.back();  // (o relógio dela não começa do zero a cada cena)
+                if (c.anim && c.clipMap[eng::CC_Idle] >= 0) {
+                    c.anim->setClip(c.clipMap[eng::CC_Idle]);
+                    c.anim->time = 0.f;
+                    frames(e, 1, 1e-4f);
+                }
+            }
             engine_resize(e, W, H);
             for (const eng::CharacterInfo& c : E->characters)
                 if (eng::GameObject* w = E->scene.get(c.weapon)) {
@@ -962,7 +972,6 @@ int main(int argc, char** argv) {
                 }
             return nullptr;
         };
-        auto esconder = [&](eng::GameObject* w) { if (w) eng::Scene::forEachInSubtree(*w, [](eng::GameObject& o) { o.active = false; }); };
         engine_new_scene(e);
         engine_set_time_of_day(e, 13.f);
         engine_set_quality(e, 3);  // (sem sombra no jogo: o recorte pega só o boneco) qualidade máxima, textura avançada
@@ -976,14 +985,13 @@ int main(int argc, char** argv) {
             for (int k = 0; k < 6; ++k) {
                 if (!keys[t][k][0]) continue;
                 for (int i = 0; i < angulos; ++i) {
-                    eng::GameObject* w = montar(t, k, "m4a1", "", 360.f * i / angulos);
-                    esconder(w);
+                    montar(t, k, "", "", 360.f * i / angulos);  // a tela inicial mostra só o personagem, sem arma
                     frames(e, 1, 0.f);
                     save(out, (std::string("previa_p_") + keys[t][k] + sufixo(i) + ".png").c_str());
                 }
             }
         // armas (e as skins de cada uma): com a arma e sem ela, na mesma pose
-        std::string lista = std::getenv("ARMAS_LOBBY") ? std::getenv("ARMAS_LOBBY") : "m4a1,ak47,smg,doze";
+        std::string lista = std::getenv("ARMAS_LOBBY") ? std::getenv("ARMAS_LOBBY") : "";  // (a tela inicial não usa mais)
         size_t a = 0;
         while (a < lista.size() && so != "p") {
             size_t b = lista.find(',', a); if (b == std::string::npos) b = lista.size();
@@ -991,15 +999,19 @@ int main(int argc, char** argv) {
             size_t c = item.find(':');
             std::string arma = item.substr(0, c), skin = c == std::string::npos ? "" : item.substr(c + 1);
             const std::string nome = arma + (skin.empty() ? "" : "_" + skin);
-            for (int i = 0; i < angulos; ++i) {
-                eng::GameObject* w = montar(0, 0, arma, skin, 360.f * i / angulos);
-                if (!w) break;
-                frames(e, 1, 0.f);
-                save(out, ("lobby_com_" + nome + sufixo(i) + ".png").c_str());
-                esconder(w);
-                frames(e, 1, 0.f);
-                save(out, ("lobby_sem_" + nome + sufixo(i) + ".png").c_str());
-            }
+            // cada roupa segurando a arma (lobby_rcom_<roupa>__<arma>_NN.png): a camada da arma de cada roupa é a
+            // diferença para a foto da roupa sem arma (previa_p_<roupa>_NN). Feita com o próprio personagem, o braço e
+            // a mão que passam na frente da arma ficam certos (com a arma do BOPE por cima de outra roupa, onde o braço
+            // do BOPE tapava a arma ficava um buraco)
+            for (int t = 0; t < 2; ++t)
+                for (int k = 0; k < 6; ++k) {
+                    if (!keys[t][k][0]) continue;
+                    for (int i = 0; i < angulos; ++i) {
+                        if (!montar(t, k, arma, skin, 360.f * i / angulos)) break;
+                        frames(e, 1, 0.f);
+                        save(out, (std::string("lobby_rcom_") + keys[t][k] + "__" + nome + sufixo(i) + ".png").c_str());
+                    }
+                }
         }
         engine_destroy(e);
         std::printf(g_fail ? "FALHOU\n" : "OK\n");
@@ -1399,7 +1411,9 @@ int main(int argc, char** argv) {
     if (std::getenv("SO_MIRA")) {
         const char* armas[] = {"m4a1", "ak47", "smg", "doze"};
         for (const char* a : armas) {
+            if (const char* so = std::getenv("ARMA"); so && std::string(so) != a) continue;
             abrirPartida();
+            if (const char* sa = std::getenv("SKIN_ARMA")) jogo_skin_arma(e, a, sa);  // skin da arma (ex.: mecha_zero)
             const int time = a[0] == 'a' ? 1 : 0;
             const int skin = std::getenv("SKIN") ? std::atoi(std::getenv("SKIN")) : 0;
             jogo_rede_sala(e, 1, "eu", (std::string(R"([{"id":"eu","nome":"Eu","time":)") + std::to_string(time) + R"(,"skin":)" + std::to_string(skin) + R"(,"arma":")" + a + R"("}])").c_str());

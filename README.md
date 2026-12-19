@@ -58,8 +58,10 @@ Os modelos que saem da Meshy têm ~1 milhão de triângulos e a textura picada e
     --brilho 0.55 --skin shaders/kit/armas/skins/ak47_cosmica
 ```
 
-Depois: a entrada em `SKINS_ARMA` (`web/conta.js`), a foto da loja (`SO_PREVIAS` + `tools/recortar_previas.py`) e as
-tiras do lobby (`SO_LOBBY` + `tools/recortar_lobby.py`). Como compilar está no começo do arquivo.
+Depois: a entrada em `SKINS_ARMA` (`web/catalogo.js`), a foto da loja (`SO_PREVIAS` + `tools/recortar_previas.py`), a arma
+giratória (`SO_GIRO` + `tools/recortar_giro.py`) e as tiras do lobby (`SO_LOBBY` + `tools/recortar_lobby.py`: uma
+camada da arma por roupa). Se a arma ficar pequena na mão, o tamanho dela é o `gunSize` (`jogo/Partida.cpp`; a Sub 9mm
+Mecha Zero, com coronha longa, usa 0,92). Como compilar está no começo do arquivo.
 
 Personagem novo (vindo do rig da Meshy, em pose A): `tools/modelo_do_rig.py` monta o GLB a partir do modelo com
 esqueleto, `tools/preparar_personagem_rig.py ... --mao-bloco` (mãos de bloco, sem dedos) passa para o esqueleto do

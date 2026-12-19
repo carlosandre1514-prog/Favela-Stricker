@@ -5,6 +5,7 @@
 // Skins de arma (mercado, com moedas): só mudam o visual, não o dano. As com modelo: a arma inteira é outra (modelo
 // próprio feito na Meshy, shaders/kit/armas/<arma>_<skin>.glb), com o mesmo dano e o mesmo som da arma
 var SKINS_ARMA = [
+  { arma: 'smg', key: 'mecha_zero', nome: 'Sub 9mm Mecha Zero', raridade: 'lendaria', preco: 2000, modelo: true, desde: 83 },
   { arma: 'ak47', key: 'cosmica', nome: 'AK-47 Energia Cósmica', raridade: 'lendaria', preco: 2200, modelo: true, desde: 54 },
   { arma: 'm4a1', key: 'dragao_raio', nome: 'M4A1 Dragão Relâmpago', raridade: 'lendaria', preco: 2200, modelo: true, desde: 54 },
   { arma: 'm4a1', key: 'mitica', nome: 'M4A1 Mítica', raridade: 'lendaria', preco: 2000, modelo: true, desde: 54 },

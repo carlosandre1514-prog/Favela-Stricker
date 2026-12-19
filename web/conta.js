@@ -46,7 +46,7 @@ const armaInicial = (time) => {
 
 // Armas giratórias da loja (tools/recortar_giro.py: giro/<arma>_<skin>.webp, quadros lado a lado): tamanho de cada
 // quadro. A skin sem tira usa a foto parada (armas/<arma>_<skin>.png).
-const GIRO = {"ak47_cosmica":{"altura":138,"largura":400,"quadros":24},"ak47_deserto":{"altura":132,"largura":400,"quadros":24},"ak47_dourada":{"altura":132,"largura":400,"quadros":24},"ak47_dragao":{"altura":132,"largura":400,"quadros":24},"ak47_dragao_azul":{"altura":132,"largura":400,"quadros":24},"m4a1_dragao_raio":{"altura":150,"largura":400,"quadros":24},"m4a1_mitica":{"altura":153,"largura":400,"quadros":24},"m4a1_neon":{"altura":143,"largura":400,"quadros":24},"m4a1_urbana":{"altura":143,"largura":400,"quadros":24}};
+const GIRO = {"ak47_cosmica":{"altura":138,"largura":400,"quadros":24},"ak47_deserto":{"altura":132,"largura":400,"quadros":24},"ak47_dourada":{"altura":132,"largura":400,"quadros":24},"ak47_dragao":{"altura":132,"largura":400,"quadros":24},"ak47_dragao_azul":{"altura":132,"largura":400,"quadros":24},"m4a1_dragao_raio":{"altura":150,"largura":400,"quadros":24},"m4a1_mitica":{"altura":153,"largura":400,"quadros":24},"m4a1_neon":{"altura":143,"largura":400,"quadros":24},"m4a1_urbana":{"altura":143,"largura":400,"quadros":24},"smg_mecha_zero":{"altura":160,"largura":354,"quadros":24}};
 
 const PACOTES = [
   { moedas: 100, bonus: 0, preco: 'R$ 4,99' },

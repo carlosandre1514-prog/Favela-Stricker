@@ -49,12 +49,18 @@ const GunDef kGuns[] = {  // só as armas realistas (modelos do kit)
     {"smg", "Sub 9mm", 1300, -1, 19.f, 1.f / 14.f, 0.05f, 6, 1, 30, 120, 25.f},
 };
 constexpr int kGunCount = int(sizeof(kGuns) / sizeof(kGuns[0]));
+constexpr float kTamMechaZero = 0.92f;
 const char* kTeamName[2] = {"Polícia", "Bandidos"};
 const char* kTeamIcon[2] = {"🚓", "🔫"};
 
 // tipo da arma no motor (pose, tamanho, som): pistola, escopeta ou fuzil (a Sub 9mm é um fuzil menor)
 int gunKind(const std::string& key) { return key == "tt33" ? WK_Pistol : key == "doze" ? WK_Shotgun : WK_Rifle; }
-float gunSize(const std::string& key) { return key == "smg" ? 0.66f : 1.f; }
+// Sub 9mm: 66 cm. Skin com modelo próprio pode ter outro tamanho (kSkinTam): a Mecha Zero tem coronha longa e, no
+// tamanho da Sub, o corpo dela ficava pequeno na mão do personagem
+float gunSize(const std::string& key, const std::string& skin = "") {
+    if (key == "smg" && skin == "mecha_zero") return kTamMechaZero;
+    return key == "smg" ? 0.66f : 1.f;
+}
 
 const GunDef& gunOf(const std::string& key) {
     for (const GunDef& g : kGuns) if (key == g.key) return g;
@@ -105,7 +111,7 @@ void equipGun(Engine* e, Fighter& f) {
     // sempre o modelo completo de perto: o motor já troca pela versão de longe a partir de alguns metros
     // (spawnWeaponModel: kLowDist), então o visual das armas não muda e as dos outros longe custam pouco
     look.file = arqMao;
-    look.size = gunSize(gunOf(k).key);
+    look.size = gunSize(gunOf(k).key, skinDe(gunOf(k).key));
     int w = createWeapon(e, kind, ci, look);
     // pintura da skin; a de modelo próprio tem a dela (o UV de cada modelo é outro): armas/skins/<modelo>.jpg
     auto pintar = [&](GameObject& wg, const std::string& gun, const std::string& arquivo) {
@@ -127,7 +133,7 @@ void equipGun(Engine* e, Fighter& f) {
         WeaponLook guardada;
         const std::string arqGuardada = gunModelFile(e, gunOf(outra).key, skinDe(gunOf(outra).key));
         guardada.file = arqGuardada;  // (de longe, a versão reduzida do motor)
-        guardada.size = gunSize(outra);
+        guardada.size = gunSize(outra, skinDe(outra));
         int hw = holsterWeapon(e, ci, gunKind(outra), guardada);
         if (GameObject* hg = objectById(e, hw)) pintar(*hg, gunOf(outra).key, arqGuardada);
     } else {
@@ -1382,6 +1388,8 @@ void preloadMatchWeapons(Engine* e) {
         if (f != std::string("kit:armas/") + gun) warmWeaponModel(e, f, gunKind(gun));
     }
 }
+
+float gunScale(const std::string& gun, const std::string& skin) { return gunSize(gun, skin); }
 
 std::string gunModelFile(Engine* e, const std::string& gun, const std::string& skin, bool alta) {
     if (!skin.empty() && skin.find_first_of("/.\\") == std::string::npos) {

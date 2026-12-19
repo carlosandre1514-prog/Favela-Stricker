@@ -135,6 +135,7 @@ void gunSkinFinish(const std::string& gun, const std::string& skin, float& metal
 // alta: a versão detalhada (<arma>_<skin>_alta, metade ou mais dos triângulos do original), só para a arma na mão
 // do jogador deste aparelho, fora da qualidade Leve
 std::string gunModelFile(Engine* e, const std::string& gun, const std::string& skin, bool alta = false);
+float gunScale(const std::string& gun, const std::string& skin = "");  // tamanho da arma (Sub 9mm 0,66; skins com modelo podem mudar)
 bool teamThrowGrenade(Engine* e);   // joga granada para onde a câmera olha
 std::string hudJson(Engine* e);     // estado da partida para o HUD do jogo (JSON)
 // Online (antes do Play): sala com jogadores [{"id","nome","time","skin","arma"}]; "" sai do modo online

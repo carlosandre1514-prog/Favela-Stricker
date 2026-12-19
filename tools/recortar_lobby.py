@@ -7,12 +7,11 @@ Uso: python3 tools/recortar_lobby.py <pasta_do_teste> <pasta_saida> [altura_do_q
 Entrada (todas com a mesma câmera e a mesma pose; NN = ângulo 00, 01, ...):
   previa_fundo.png                a cena vazia
   previa_p_<roupa>_NN.png         o personagem segurando a arma, com a arma escondida
-  lobby_com_<arma>_NN.png         um personagem com a arma <arma>[_<skin>] na mão
-  lobby_sem_<arma>_NN.png         o mesmo quadro sem a arma
+  lobby_rcom_<roupa>__<arma>_NN.png  a roupa com a arma <arma>[_<skin>] na mão
 Saída (WebP com fundo transparente; quadros lado a lado, todos do mesmo tamanho, para empilhar no mesmo lugar):
   p_<roupa>.webp                  o personagem (diferença para o fundo)
-  a_<arma>.webp                   só a arma (diferença entre com e sem ela: onde a mão passa por cima, fica a mão
-                                  da roupa que estiver embaixo)
+  a_<arma>_<roupa>.webp           a arma e os braços na pose dela, de cada roupa (diferença para a roupa sem arma:
+                                  o braço e a mão na frente da arma saem certos)
   lobby.json                      número de quadros e tamanho de cada um
 """
 import json
@@ -48,12 +47,16 @@ def main():
             img = Image.open(os.path.join(entrada, nome))
             camadas.setdefault('p_' + m[1], {})[int(m[2])] = (img, alfa_de(img, fundo, aparar=True))
             continue
-        m = re.match(r'lobby_com_(.+)_(\d\d)\.png$', nome)
-        if m and not m[1].startswith('tt33'):
-            sem = os.path.join(entrada, f'lobby_sem_{m[1]}_{m[2]}.png')
-            if os.path.exists(sem):
+        m = re.match(r'lobby_rcom_(.+?)__(.+)_(\d\d)\.png$', nome)
+        if m:
+            roupa = os.path.join(entrada, f'previa_p_{m[1]}_{m[3]}.png')
+            if os.path.exists(roupa):
                 img = Image.open(os.path.join(entrada, nome))
-                camadas.setdefault('a_' + m[1], {})[int(m[2])] = (img, alfa_de(img, Image.open(sem), 1, dilatar=False, ganho=64))
+                # o que mudou em relação à roupa sem arma (a arma e os braços na pose dela), tirando o céu (onde a mão
+                # da pose sem arma estava e nesta não está: não dá para apagar a camada de baixo)
+                alfa = ImageChops.multiply(alfa_de(img, Image.open(roupa), 1, dilatar=False, ganho=64),
+                                           alfa_de(img, fundo, 1, dilatar=False, ganho=64))
+                camadas.setdefault(f'a_{m[2]}_{m[1]}', {})[int(m[3])] = (img, alfa)
     quadros = max(len(v) for v in camadas.values())
     camadas = {k: v for k, v in camadas.items() if len(v) == quadros}  # só as que têm todos os ângulos
     # a mesma caixa para todos os quadros de todas as camadas (encaixam umas nas outras em qualquer ângulo)

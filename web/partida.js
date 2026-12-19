@@ -94,15 +94,12 @@ const DICAS = [
   '<b>Granada:</b> jogue para tirar alguém de trás da parede.',
   '<b>Skins:</b> a skin da sua arma aparece na mão, nas costas e no abate.',
 ];
-function telaCarga(modo, time, roupa, arma) {
+function telaCarga(modo, time, roupa) {
   const br = modo === 1;
-  const skin = conta.skinArma(arma);
-  const comSkin = SKINS_ARMA.some((s) => s.arma === arma && s.key === skin) ? `_${skin}` : '';
   const el = html(`<div class="carga fixo ${br ? 'modo-br' : ''}" id="entrando">
     <div class="logo-fs"><svg class="coroa" viewBox="0 0 40 26" aria-hidden="true"><path d="M3 23 L6 6 L14 15 L20 3 L26 15 L34 6 L37 23 Z" fill="none" stroke="#FBBF24" stroke-width="3" stroke-linejoin="round"/></svg>
       <span class="bebas favela">FAVELA</span><span class="bebas strike">STRIKE</span></div>
-    ${roupa && arma && arma !== 'tt33' ? `<div class="carga-boneco" aria-hidden="true"><div style="background-image:url(lobby/p_${roupa.key}.webp)"></div>
-      <div style="background-image:url(lobby/a_${arma}${comSkin}.webp),url(lobby/a_${arma}.webp)"></div></div>` : ''}
+    ${roupa ? `<div class="carga-boneco" aria-hidden="true"><div style="background-image:url(lobby/p_${roupa.key}.webp)"></div></div>` : ''}
     <span class="carga-modo">${br ? 'BATTLE ROYALE · 10 TIMES DE 4' : 'POLÍCIA x BANDIDOS · 5 CONTRA 5'}</span>
     <span class="carga-titulo">${br ? 'RESSURGÊNCIA' : time ? 'BANDIDOS' : 'POLÍCIA'}</span>
     <span class="carga-mapa">MAPA · FAVELA</span>
@@ -131,7 +128,7 @@ function telaCarga(modo, time, roupa, arma) {
 async function iniciarPartida(time, roupa, sala, armaPrincipal, modo = 0) {
   if (iniciandoPartida || partida) return;
   iniciandoPartida = true;
-  const carga = telaCarga(modo === 1 ? 1 : 0, time, roupa, armaPrincipal || armaInicial(time));
+  const carga = telaCarga(modo === 1 ? 1 : 0, time, roupa);
   if (!motor.mapaPronto()) {
     carga.status('Carregando o mapa da favela… (só na primeira partida)');
     await dorme(80);
@@ -364,6 +361,7 @@ const ABATES_SKIN = {
   'ak47:cosmica': { classe: 'cosmica', frase: 'desintegrou', arma: 'AK-47 Energia Cósmica' },
   'm4a1:dragao_raio': { classe: 'dragao', frase: 'eletrocutou', arma: 'M4A1 Dragão Relâmpago' },
   'm4a1:mitica': { classe: 'carmesim', frase: 'coroou', arma: 'M4A1 Mítica' },
+  'smg:mecha_zero': { classe: 'cosmica', frase: 'desmontou', arma: 'Sub 9mm Mecha Zero' },
 };
 // O placar atualiza 10 vezes por segundo: só mexe na página quando o valor muda (cada mudança faz o WebView
 // recalcular e redesenhar a camada que fica por cima do jogo; no celular fraco isso disputa com o 3D)

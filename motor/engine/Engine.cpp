@@ -1147,7 +1147,7 @@ static void segurarArmas(Engine* e, float dt) {
         // entrava no corpo)
         // arma curta (Sub 9mm): segurada mais à frente do corpo, com os braços mais estendidos; com a coronha no
         // ombro como a de um fuzil, o cabo e o guarda-mão ficavam colados no peito e os braços entravam no tronco
-        const float curta = (1.f - std::clamp(c.tamArma, 0.5f, 1.f)) * 0.42f;  // Sub 9mm: ~14 cm
+        const float curta = std::max(0.f, 0.85f - std::clamp(c.tamArma, 0.5f, 1.f)) * 0.75f;  // Sub 9mm: ~14 cm (a partir de 85% do fuzil, nada)
         glm::vec3 pocket = shoulder + (fwd * (glm::mix(0.15f, 0.09f, c.adsW) + curta * glm::mix(1.f, 0.75f, c.adsW)) + left * (0.06f + curta * 0.15f)
                                        - upW * (glm::mix(0.035f, -0.03f, c.adsW) + curta * 0.1f)) * scale;
         {
