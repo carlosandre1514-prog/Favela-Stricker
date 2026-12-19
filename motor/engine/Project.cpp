@@ -258,7 +258,7 @@ void applyMaterialTo(Engine* e, GameObject& g, bool subtree, const json& spec) {
             int w, h, comp;
             unsigned char* px = t ? nullptr : stbi_load(file.c_str(), &w, &h, &comp, 4);
             if (px) {
-                t = tm.fromPixels(px, w, h, 4, srgb, file.find("_alta") != std::string::npos ? 0 : tm.modelMax);  // _alta: original
+                t = tm.fromPixels(px, w, h, 4, srgb, tm.limitePara(file));  // _alta/_hd: original; personagens e armas: o limite deles
                 tm.setNamed(chave, t);
                 stbi_image_free(px);
             }
@@ -1131,7 +1131,13 @@ int createFromSpecJson(Engine* e, const std::string& specJson, std::string* err)
                     if (nome.size() > n && nome.compare(nome.size() - n, n, suf) == 0) { nome.resize(nome.size() - n); break; }
                 }
                 const std::string base = "kit:personagens/meshy/" + nome;
-                applyMaterialTo(e, *root, true, json{{"textura", base + ".jpg"}, {"textura_normal", base + "_normal.jpg"}});
+                // textura avançada: a pintura original da Meshy (2048 px, <nome>_hd.jpg), se existir
+                std::string pintura = base + ".jpg";
+                if (e->texturaAvancada)
+                    if (FILE* t = std::fopen(kitPath(e, "personagens/meshy/" + nome + "_hd.jpg").c_str(), "rb")) { std::fclose(t); pintura = base + "_hd.jpg"; }
+                json mat{{"textura", pintura}, {"textura_normal", base + "_normal.jpg"}};
+                if (FILE* t = std::fopen(kitPath(e, "personagens/meshy/" + nome + "_orm.jpg").c_str(), "rb")) { std::fclose(t); mat["textura_orm"] = base + "_orm.jpg"; }
+                applyMaterialTo(e, *root, true, mat);
                 e->lastError.clear();
             }
         if (p.bloco && p.colete) {  // colete: peça separada, por cima da roupa (preso no peito)

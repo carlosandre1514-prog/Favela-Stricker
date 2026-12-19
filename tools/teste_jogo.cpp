@@ -925,7 +925,7 @@ int main(int argc, char** argv) {
         auto montar = [&](int t, int k, const std::string& arma, const std::string& skin, float giro) -> eng::GameObject* {
             engine_new_scene(e);
             engine_set_time_of_day(e, 13.f);
-            engine_set_quality(e, 0);
+            engine_set_quality(e, 3);  // (sem sombra no jogo: o recorte pega só o boneco) qualidade máxima, textura avançada
             camera();
             json look = json::parse(jogo_aparencia_roupa(t, k));
             const int id = engine_add_spec(e, json{{"tipo", "personagem"}, {"aparencia", look}, {"semente", 7}, {"pos", {0, 0, 0}},
@@ -934,9 +934,25 @@ int main(int argc, char** argv) {
             if (id >= 0 && modelo != "kit:armas/" + arma)
                 engine_add_spec(e, json{{"tipo", "arma"}, {"arma", arma}, {"arquivo", modelo}, {"portador", id}}.dump().c_str());
             if (id < 0) { std::printf("  [ERRO] %s: %s\n", arma.c_str(), engine_last_error(e)); ++g_fail; return nullptr; }
+            engine_resize(e, 240, 135);  // a pose assenta em tela pequena (bem mais rápido); a foto sai no tamanho pedido
             frames(e, 40);  // a pose assenta (sempre o mesmo número de quadros: a mesma pose em todas as fotos)
+            engine_resize(e, W, H);
             for (const eng::CharacterInfo& c : E->characters)
                 if (eng::GameObject* w = E->scene.get(c.weapon)) {
+                    if (std::getenv("DEPURAR_ARMA")) {
+                        eng::AABB b;
+                        eng::subtreeBounds(E, *w, b);
+                        std::printf("  arma %s: clip %d idle %d supW %.2f altura %.2f tam %.2f caixa (%.2f %.2f %.2f)-(%.2f %.2f %.2f)\n", arma.c_str(),
+                                    c.anim ? c.anim->clipIndex : -9, c.clipMap[eng::CC_Rifle + eng::AP_Idle], c.supportW, c.height, c.tamArma,
+                                    b.min.x, b.min.y, b.min.z, b.max.x, b.max.y, b.max.z);
+                        if (c.anim && c.anim->retarget) {
+                            const eng::Skeleton& S = *c.anim->skeleton;
+                            int lh = c.anim->retarget->targetOf[eng::CJ_LHand];
+                            std::printf("  mão esq %d %s; filhos:", lh, lh >= 0 ? S.name[lh] : "-");
+                            for (int j = 0; j < S.jointCount; ++j) if (S.parent[j] == lh) std::printf(" %s", S.name[j]);
+                            std::printf("\n  ossos: %d\n", S.jointCount);
+                        }
+                    }
                     if (!skin.empty()) {
                         float metal = -1.f, rough = -1.f;
                         eng::gunSkinFinish(arma, skin, metal, rough);
@@ -949,7 +965,7 @@ int main(int argc, char** argv) {
         auto esconder = [&](eng::GameObject* w) { if (w) eng::Scene::forEachInSubtree(*w, [](eng::GameObject& o) { o.active = false; }); };
         engine_new_scene(e);
         engine_set_time_of_day(e, 13.f);
-        engine_set_quality(e, 0);
+        engine_set_quality(e, 3);  // (sem sombra no jogo: o recorte pega só o boneco) qualidade máxima, textura avançada
         camera();
         frames(e, 3);
         save(out, "previa_fundo.png");
@@ -1676,8 +1692,13 @@ int main(int argc, char** argv) {
         // Ressurgência em cada gráfico: o detalhe dos personagens cai do Avançado ao Leve; todos nascem no chão
         std::map<int, long> porRoupaAntes;  // triângulos do corpo de cada roupa (lado * 100 + roupa) no gráfico anterior
         long trisAntes = -1;
-        for (int nivel = 3; nivel >= 0; --nivel) {
-            engine_set_quality(e, nivel);
+        // (sem a textura avançada: com ela os personagens ficam no máximo em todo gráfico; conferida no fim)
+        E->texturaAvancada = false;
+        for (int nivel = 3; nivel >= -1; --nivel) {
+            if (nivel < 0) {  // textura avançada no Leve: os bonecos com o modelo completo (como no gráfico 3)
+                E->texturaAvancada = true;
+                engine_set_quality(e, 0);
+            } else engine_set_quality(e, nivel);
             jogo_modo(e, 1);
             jogo_escolhas(e, 0, 0, "ak47", "");
             jogo_aquecimento(e, 20.f);
@@ -1740,7 +1761,15 @@ int main(int argc, char** argv) {
                     maisPesadas += tris > a->second;
                     maisLeves += tris < a->second;
                 }
-            if (trisAntes >= 0 && (comparadas == 0 || maisPesadas > 0 || maisLeves == 0)) {
+            static std::map<int, long> porRoupaUltra;
+            if (nivel == 3) porRoupaUltra = porRoupa;
+            if (nivel < 0) {  // textura avançada: cada roupa com os mesmos triângulos do gráfico 3 (modelo completo)
+                int iguais = 0, diferentes = 0;
+                for (const auto& [roupa, tris] : porRoupa)
+                    if (auto a = porRoupaUltra.find(roupa); a != porRoupaUltra.end()) (tris == a->second ? iguais : diferentes)++;
+                std::printf("  textura avançada no Leve: %d roupas com o modelo completo, %d diferentes\n", iguais, diferentes);
+                if (iguais == 0 || diferentes > 0) { std::printf("  [ERRO] textura avançada não deixou o personagem no máximo\n"); ++g_fail; }
+            } else if (trisAntes >= 0 && (comparadas == 0 || maisPesadas > 0 || maisLeves == 0)) {
                 std::printf("  [ERRO] o gráfico mais fraco não ficou mais leve (%d roupas comparadas, %d mais pesadas, %d mais leves)\n",
                             comparadas, maisPesadas, maisLeves);
                 ++g_fail;

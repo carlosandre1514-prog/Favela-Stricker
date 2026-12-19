@@ -332,6 +332,7 @@ struct Engine {
     float profWorld = 0.f, profSubmit = 0.f, profRender = 0.f, profGame = 0.f;  // profGame: jogo, física e animações
     int quality = 2;  // 0 desempenho (sem sombra, vê menos longe), 1 equilibrado, 2 alta
     int nivel = 2;    // nível gráfico do jogo: 0 Leve, 1 Padrão, 2 Intermediária, 3 Ultra (applyQualityLevel)
+    bool texturaAvancada = true;  // personagem e arma no máximo em qualquer nível (configurações: Gráficos)
     bool lowTextures = false;  // celular fraco (qualidade.txt = 0 ao abrir): texturas na metade e terreno simples
     int statFrames = 0;
     // resolução dinâmica (engine_set_fps_alvo): mede os quadros por segundo jogando e baixa/sobe renderer.escala
@@ -345,7 +346,7 @@ GameObject* objectById(Engine* e, int id);
 int registerObject(Engine* e, Scene::Handle h);
 glm::mat4 renderMatrix(const Engine* e, const GameObject& go, const glm::mat4** palette);
 bool subtreeBounds(Engine* e, GameObject& root, AABB& out);
-void applyQualityLevel(Engine* e, int nivel);  // 0 Leve · 1 Padrão · 2 Intermediária · 3 Ultra
+void applyQualityLevel(Engine* e, int nivel, bool texturaAvancada = true);  // 0 Leve · 1 Padrão · 2 Intermediária · 3 Ultra
 void warmWeaponModel(Engine* e, const std::string& file, int kind);  // carrega as peças de uma arma (sem pôr na cena)
 void releaseComponents(Engine* e, GameObject& g);
 void ensureBasics(Engine* e);

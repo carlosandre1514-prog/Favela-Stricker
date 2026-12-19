@@ -150,7 +150,7 @@ class JogoActivity : Activity() {
             val gb = mi.totalMem / 1_000_000_000.0
             prefs.edit().putInt("nivel", if (gb < 4.5) 0 else if (gb < 6.5) 1 else 2).apply()
         }
-        try { File(dirMotor, "qualidade.txt").writeText(nivelGrafico().toString()) } catch (_: Exception) {}
+        try { File(dirMotor, "qualidade.txt").writeText(textoQualidade()) } catch (_: Exception) {}
         diag.fase = "abrindo o motor (gráficos ${NOMES_NIVEL[nivelGrafico()]})"
 
         motorView = EngineView(this, dirMotor, if (nivelGrafico() >= 3) 4 else 0)  // Ultra: antisserrilhado 4x
@@ -351,9 +351,19 @@ class JogoActivity : Activity() {
     fun mudarNivelGrafico(n: Int) {
         val nivel = n.coerceIn(0, 3)
         prefs.edit().putInt("nivel", nivel).apply()
-        try { File(filesDir, "shaders/qualidade.txt").writeText(nivel.toString()) } catch (_: Exception) {}
+        try { File(filesDir, "shaders/qualidade.txt").writeText(textoQualidade()) } catch (_: Exception) {}
         runOnUiThread { recreate() }
     }
+
+    // textura avançada (ligada por padrão): personagens e armas no máximo em qualquer nível; o nível fica para o mapa
+    fun texturaAvancada() = prefs.getBoolean("avancada", true)
+    fun mudarTexturaAvancada(on: Boolean) {
+        prefs.edit().putBoolean("avancada", on).apply()
+        try { File(filesDir, "shaders/qualidade.txt").writeText(textoQualidade()) } catch (_: Exception) {}
+        runOnUiThread { recreate() }
+    }
+    // qualidade.txt: "<nível> <textura avançada 1/0>" (lido pelo motor ao abrir)
+    private fun textoQualidade() = "${nivelGrafico()} ${if (texturaAvancada()) 1 else 0}"
 
     fun mudarVolume(v: Float) { sons.volume = v.coerceIn(0f, 1f) }
 

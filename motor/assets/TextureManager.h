@@ -62,6 +62,14 @@ public:
 
     int modelMax = 0;    // tamanho máximo das texturas de modelos (armas, objetos); 0 = sem limite
     int charMax = 0;     // o mesmo para personagens (vistos mais de longe: dá para usar menor)
+    int armaMax = -1;    // o mesmo para as armas (-1 = o de modelos); "textura avançada": 0 (original)
+    // limite de tamanho da textura de um arquivo: _alta = original; personagens, armas e o resto
+    int limitePara(const std::string& caminho) const {
+        if (caminho.find("_alta.") != std::string::npos || caminho.find("_hd.") != std::string::npos) return 0;
+        if (caminho.find("/personagens/") != std::string::npos) return charMax;
+        if (caminho.find("/armas/") != std::string::npos) return armaMax >= 0 ? armaMax : modelMax;
+        return modelMax;
+    }
     float anisotropia = 1.f;  // filtro anisotrópico das texturas (1 = desligado)
     size_t bytes = 0;    // memória de vídeo estimada das texturas enviadas (com mipmaps)
 

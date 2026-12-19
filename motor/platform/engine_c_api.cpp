@@ -60,7 +60,9 @@ namespace eng {
 // Nível gráfico escolhido no jogo. Vale ao abrir o motor (texturas e modelos são preparados no carregamento).
 //   texturas dos personagens: 256 · 512 · 512 · original   armas: 256 · 512 · 512 · original
 //   triângulos dos personagens: 25% · 35% · 50% · 100% (armas: no mínimo 50%)
-void applyQualityLevel(Engine* e, int nivel) {
+// Textura avançada (ligada por padrão): personagens e armas no máximo em qualquer nível (modelo completo, textura
+// original e a pintura de 2048 px dos personagens); o nível gráfico fica só para o mapa.
+void applyQualityLevel(Engine* e, int nivel, bool texturaAvancada) {
     nivel = std::clamp(nivel, 0, 3);
     static const int kQuality[4] = {0, 0, 1, 2};
     static const int kCharMax[4] = {256, 512, 512, 0};
@@ -70,9 +72,12 @@ void applyQualityLevel(Engine* e, int nivel) {
     e->quality = kQuality[nivel];
     e->nivel = nivel;
     e->lowTextures = nivel <= 1;
-    TextureManager::instance().charMax = kCharMax[nivel];
+    e->texturaAvancada = texturaAvancada;
+    TextureManager::instance().charMax = texturaAvancada ? 0 : kCharMax[nivel];
     TextureManager::instance().modelMax = kTexMax[nivel];
-    e->renderer.simplify = kTris[nivel];
+    TextureManager::instance().armaMax = texturaAvancada ? 0 : -1;
+    e->renderer.simplify = texturaAvancada ? 1.f : kTris[nivel];
+    e->renderer.armasCompletas = texturaAvancada;
     TextureManager::instance().anisotropia = kAniso[nivel];
     e->renderer.shadowCascadesMax = nivel >= 3 ? 3 : 2;
     e->renderer.leve = nivel == 0;  // Leve: shader sem sombra e sem mapa de normais (mais leve por pixel)  // Intermediária: 2 faixas de sombra (cada faixa desenha o mapa de novo)
@@ -84,18 +89,21 @@ Engine* engine_create(const char* shader_dir) {
     eng::TextureManager::instance().forgetAll();  // contexto GL novo: ids antigos não valem
     Engine* e = new Engine();
     // qualidade.txt: 0 = Leve, 1 = Padrão, 2 = Intermediária, 3 = Ultra (gravada pelo app antes de abrir)
-    int nivel = 2;
+    // segundo número (opcional): textura avançada 1 ligada (padrão) / 0 desligada
+    int nivel = 2, avancada = 1;
     if (FILE* f = std::fopen((std::string(shader_dir) + "/qualidade.txt").c_str(), "r")) {
         if (std::fscanf(f, "%d", &nivel) != 1) nivel = 2;
+        if (std::fscanf(f, "%d", &avancada) != 1) avancada = 1;
         std::fclose(f);
     }
-    // Ultra: sombra com o dobro de resolução e reflexo do ambiente mais nítido
-    e->renderer.shadowSize = nivel >= 3 ? 2048 : eng::kShadowMapSize;
+    // sem sombra em nenhum nível (por enquanto): o mapa de sombra fica mínimo (não gasta memória de vídeo);
+    // Ultra: reflexo do ambiente mais nítido
+    e->renderer.shadowSize = 64;
     e->renderer.envSize = nivel >= 3 ? 256 : eng::Renderer::kEnvSize;
     if (!e->renderer.init(shader_dir)) { delete e; return nullptr; }
     if (e->particles.init(e->renderer)) e->renderer.particles = &e->particles;
     e->objects.reserve(Scene::kMaxObjects);
-    eng::applyQualityLevel(e, nivel);
+    eng::applyQualityLevel(e, nivel, avancada != 0);
     eng::loadMocapLibrary(std::string(shader_dir) + "/anim");  // animações capturadas (antes de criar personagens)
     eng::ensureBasics(e);
     return e;
@@ -225,7 +233,7 @@ void engine_frame(Engine* e, float dt) {
     // por nível (Leve, Padrão, Intermediária, Ultra): visão, sombras e quando os detalhes somem
     static const float kViewDist[4] = {120.f, 170.f, 240.f, 900.f};
     static const float kFogMin[4] = {0.0085f, 0.006f, 0.003f, 0.f};  // neblina mínima jogando: esconde onde a visão acaba
-    static const float kShadowMax[4] = {0.f, 0.f, 35.f, 200.f};  // 0 = sem sombra (o mapa desenhado de novo custa caro)
+    static const float kShadowMax[4] = {0.f, 0.f, 0.f, 0.f};  // jogo sem sombra em todos os níveis (o mapa desenhado de novo custa caro)
     static const float kLod[4] = {0.4f, 0.5f, 0.65f, 1.35f};  // Ultra: detalhes (plantas, objetos) aparecem mais longe
     const int nv = std::clamp(e->nivel, 0, 3);
     const float viewDist = !e->playing ? 1e9f : kViewDist[nv];
@@ -448,7 +456,7 @@ const char* engine_interact_label(Engine* e) { if (!e) return ""; e->toolResult 
 int engine_interact(Engine* e) { return e && eng::interact(e); }
 
 // nível 0..3: visão, sombras e luzes mudam na hora; texturas e modelos na próxima abertura do jogo
-void engine_set_quality(Engine* e, int q) { if (e) eng::applyQualityLevel(e, q); }
+void engine_set_quality(Engine* e, int q) { if (e) eng::applyQualityLevel(e, q, e->texturaAvancada); }
 
 void engine_get_profile(Engine* e, float* o) {
     if (!e || !o) return;

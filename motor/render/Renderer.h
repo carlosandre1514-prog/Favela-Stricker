@@ -113,6 +113,7 @@ public:
     // fração dos triângulos que fica nos modelos carregados (qualidades leves < 1)
     float simplify = 1.f;
     float simplifyOverride = 0.f;
+    bool armasCompletas = false;  // textura avançada: armas com todos os triângulos (a versão de longe continua)
     bool leve = false;  // gráfico Leve: shader sem sombra e sem mapa de normais (compilado na 1ª vez que for usado)
     int shadowCascadesMax = kNumCascades;  // faixas de sombra desenhadas (as outras ficam sem sombra; Intermediária: 2)  // > 0: fração de triângulos dos próximos modelos (versão de longe das armas)
     // resolução da sombra e do reflexo do ambiente (definidas antes do init; Ultra: 2048 e 256)

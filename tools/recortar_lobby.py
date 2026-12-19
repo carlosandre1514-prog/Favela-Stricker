@@ -23,9 +23,13 @@ import sys
 from PIL import Image, ImageChops, ImageFilter
 
 
-def alfa_de(a, b, limiar=6, aparar=False):
+def alfa_de(a, b, limiar=6, aparar=False, dilatar=True, ganho=12):
     dif = ImageChops.difference(a.convert('RGB'), b.convert('RGB')).convert('L')
-    alfa = dif.point(lambda v: 0 if v < limiar else min(255, (v - limiar) * 12)).filter(ImageFilter.MaxFilter(3))
+    alfa = dif.point(lambda v: 0 if v < limiar else min(255, (v - limiar) * ganho))
+    # a arma: o mesmo quadro com e sem ela é idêntico fora dela (qualquer diferença é a arma, até preto em cima da
+    # roupa preta) e sem engordar a beirada, que, misturada com o céu, virava um contorno claro
+    if dilatar:
+        alfa = alfa.filter(ImageFilter.MaxFilter(3))
     if aparar:  # tira 2 px da borda: sem o contorno claro do céu misturado na beirada
         alfa = alfa.filter(ImageFilter.MinFilter(5))
     return alfa.filter(ImageFilter.GaussianBlur(0.7))
@@ -49,7 +53,7 @@ def main():
             sem = os.path.join(entrada, f'lobby_sem_{m[1]}_{m[2]}.png')
             if os.path.exists(sem):
                 img = Image.open(os.path.join(entrada, nome))
-                camadas.setdefault('a_' + m[1], {})[int(m[2])] = (img, alfa_de(img, Image.open(sem), 10))
+                camadas.setdefault('a_' + m[1], {})[int(m[2])] = (img, alfa_de(img, Image.open(sem), 1, dilatar=False, ganho=64))
     quadros = max(len(v) for v in camadas.values())
     camadas = {k: v for k, v in camadas.items() if len(v) == quadros}  # só as que têm todos os ângulos
     # a mesma caixa para todos os quadros de todas as camadas (encaixam umas nas outras em qualquer ângulo)
@@ -63,6 +67,9 @@ def main():
     caixa = (max(0, caixa[0] - m), max(0, caixa[1] - m), min(fundo.width, caixa[2] + m), min(fundo.height, caixa[3] + m))
     escala = altura / (caixa[3] - caixa[1])
     larg = max(1, round((caixa[2] - caixa[0]) * escala))
+    if larg * quadros > 16383:  # o WebP vai até 16383 px de largura: a tira inteira tem que caber
+        larg = 16383 // quadros
+        altura = max(1, round(larg * (caixa[3] - caixa[1]) / (caixa[2] - caixa[0])))
     os.makedirs(saida, exist_ok=True)
     total = 0
     for nome, angulos in camadas.items():

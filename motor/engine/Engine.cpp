@@ -990,12 +990,49 @@ static void twoBoneIK(Animator& a, int up, int fo, int ha, glm::vec3 target, glm
         rotateSubtree(fo, glm::rotation(glm::normalize(wrist - e1), glm::normalize(want - e1)), e1);
 }
 
+// Mãos dos personagens de modelo (estilo boneco: punhos enormes, maiores que o cabo e o guarda-mão inteiros) menores
+// em volta do pulso, em terceira pessoa (a tela inicial e os outros jogadores). Só no desenho (palette): o pulso e a
+// arma ficam onde estão. Na primeira pessoa quem afina os braços e a mão é applyFirstPerson.
+static constexpr float kMao3P = 0.68f;
+static constexpr float kArma3P = 1.2f;  // a arma na mão, em terceira pessoa (veja segurarArmas)
+static void encolherMaos(Engine* e) {
+    for (CharacterInfo& c : e->characters) {
+        Animator* a = c.anim;
+        if (!a || !a->skeleton) continue;
+        if (c.firstPerson && e->fpEyeValid && !c.dying) continue;
+        const Skeleton& S = *a->skeleton;
+        for (int cj : {int(CJ_LHand), int(CJ_RHand)}) {
+            const int root = a->retarget ? a->retarget->targetOf[cj] : S.jointCount == CJ_Total ? cj : -1;
+            if (root < 0) continue;
+            const glm::vec3 p = glm::vec3(a->global[root][3]);
+            const glm::mat4 M = glm::translate(glm::mat4(1.f), p) * glm::scale(glm::mat4(1.f), glm::vec3(kMao3P)) * glm::translate(glm::mat4(1.f), -p);
+            bool in[kMaxJoints] = {};
+            for (int k = 0; k < S.jointCount; ++k) {
+                const int i = S.order[k];
+                in[i] = i == root || (S.parent[i] >= 0 && in[S.parent[i]]);
+                if (in[i]) a->palette[i] = M * a->global[i] * S.inverseBind[i];
+            }
+        }
+    }
+}
+
+static void segurarArmas(Engine* e, float dt);
 void updateSupportHands(Engine* e, float dt) {
+    segurarArmas(e, dt);
+    encolherMaos(e);
+}
+
+static void segurarArmas(Engine* e, float dt) {
     static const bool off = std::getenv("MOTOR_SEM_IK") != nullptr;  // comparação nos testes (antes/depois)
     if (off) return;
     for (CharacterInfo& c : e->characters) {
         Animator* a = c.anim;
         GameObject* w = e->scene.get(c.weapon);
+        // terceira pessoa (tela inicial, os outros jogadores): a arma um pouco maior. Os personagens são bonecos de
+        // braços e mãos grossos e, no tamanho real, o fuzil parecia um brinquedo fino na mão deles. Na primeira
+        // pessoa, no tamanho real (a vista foi acertada com ele)
+        const float tam = c.firstPerson && e->fpEyeValid && !c.dying ? 1.f : kArma3P;
+        if (w && w->transform.scale.x != tam) { w->transform.scale = glm::vec3(tam); w->transform.markDirty(); }
         if (!a || !a->skeleton || !w || !c.hasSupport) { c.supportW = 0.f; continue; }
         // só nas animações com as duas mãos na arma (não ao recarregar nem morrendo)
         // pistola: só correndo e mirando (parado/andando ela fica ao lado da perna, numa mão)
@@ -1056,11 +1093,11 @@ void updateSupportHands(Engine* e, float dt) {
         };
         const bool fpView = c.firstPerson && e->fpEyeValid && !c.dying;
         // pronto baixo: 35° (em primeira pessoa 20°, para a arma aparecer na diagonal embaixo da tela)
-        const float down = glm::radians(fpView ? 14.f : 35.f);
+        const float down = glm::radians(fpView ? 14.f : 20.f);  // (3ª pessoa: era 35°, a arma cruzava o corpo apontando o chão)
         // para onde se olha (o jogador em primeira pessoa olha para cima e para baixo; os robôs, reto)
         const glm::vec3 view = fwd * std::cos(c.viewPitch) + upW * std::sin(c.viewPitch);
         const glm::vec3 viewUp = -fwd * std::sin(c.viewPitch) + upW * std::cos(c.viewPitch);
-        glm::vec3 dLow = glm::normalize(view * std::cos(down) - viewUp * std::sin(down) + left * (fpView ? 0.30f : 0.18f));
+        glm::vec3 dLow = glm::normalize(view * std::cos(down) - viewUp * std::sin(down) + left * (fpView ? 0.30f : 0.10f));
         glm::vec3 d = glm::normalize(glm::mix(dLow, view, c.firstPerson ? c.raiseW : c.adsW));
         if (fpView) {  // primeira pessoa: baixa na diagonal parado, quase reta atirando sem mirar, no olho mirando
             glm::vec3 dHip = glm::normalize(view * std::cos(0.05f) - viewUp * std::sin(0.05f) + left * 0.03f);
@@ -1116,7 +1153,7 @@ void updateSupportHands(Engine* e, float dt) {
         {
             glm::quat cur = w->transform.rotation;
             if (glm::dot(cur, q) < 0.f) q = -q;
-            glm::vec3 place = pocket - q * c.butt;
+            glm::vec3 place = pocket - q * (c.butt * tam);
             if (fpView) {  // primeira pessoa: a arma fica num ponto fixo em relação ao olho (a câmera)
                 const glm::vec3 lowAt = e->fpEye + (view * 0.32f - viewUp * 0.115f - left * 0.10f) * scale;
                 const glm::vec3 hipAt = e->fpEye + (view * 0.30f - viewUp * 0.105f - left * 0.095f) * scale;
@@ -1131,7 +1168,7 @@ void updateSupportHands(Engine* e, float dt) {
         if (c.adsW > 0.f && head >= 0 && !fpView) {  // cabeça na coronha: o olho direito vai para trás da alça de mira
             glm::vec3 hp = world(head);
             glm::vec3 eye = hp + (upW * 0.075f + fwd * 0.085f - left * 0.032f) * scale;
-            glm::vec3 sightW = w->transform.position + w->transform.rotation * c.sight;
+            glm::vec3 sightW = w->transform.position + w->transform.rotation * (c.sight * tam);
             glm::vec3 want = sightW - d * (0.075f * scale) + upW * (0.012f * scale);
             glm::vec3 pivot = glm::vec3(toSkel * glm::vec4(hp, 1.f));
             glm::vec3 from = glm::normalize(glm::vec3(toSkel * glm::vec4(eye - hp, 0.f)));
@@ -1172,7 +1209,8 @@ void updateSupportHands(Engine* e, float dt) {
         }
         if (rup >= 0) {  // mão direita no cabo: palma do lado direito do cabo, dedos dando a volta pela frente
             glm::vec3 g = onGun(c.gripPt);
-            glm::vec3 wristR = g - wf * (0.06f * scale) - wl * (0.035f * scale) + wu * (0.03f * scale);
+            const float mao = scale * (fpView ? 1.f : kMao3P);  // mão menor: o pulso mais perto do cabo
+            glm::vec3 wristR = g - wf * (0.06f * mao) - wl * (0.035f * mao) + wu * (0.03f * mao);
             glm::vec3 nowR = glm::vec3(a->global[rha][3]);
             glm::vec3 poleR = glm::vec3(toSkel * glm::vec4(-upW - left * 0.55f - fwd * 0.1f, 0.f));  // cotovelo direito para baixo e para fora
             twoBoneIK(*a, rup, rfo, rha, glm::mix(nowR, wristR, c.supportW), poleR);
@@ -1183,7 +1221,8 @@ void updateSupportHands(Engine* e, float dt) {
         // mão esquerda no guarda-mão: palma por baixo, dedos subindo pelo lado direito, polegar pelo lado esquerdo
         {
             glm::vec3 h = onGun(c.guardPt - glm::vec3(0.f, 0.f, c.bombaOff));  // (Doze: a mão vai junto com a bomba)
-            glm::vec3 wristL = h - wu * (0.06f * scale) + wl * (0.03f * scale) - wf * (0.05f * scale);
+            const float mao = scale * (fpView ? 1.f : kMao3P);
+            glm::vec3 wristL = h - wu * (0.06f * mao) + wl * (0.03f * mao) - wf * (0.05f * mao);
             if (c.cartucho) {  // Doze: a mão vai até a janela de baixo, põe o cartucho e volta (a cada 0,5 s)
                 const float k = std::sin(std::clamp((0.5f - c.reloadTimer) / 0.5f, 0.f, 1.f) * 3.14159265f);
                 const glm::vec3 porta = onGun(glm::mix(c.gripPt, c.guardPt, 0.3f)) - wu * (0.07f * scale);

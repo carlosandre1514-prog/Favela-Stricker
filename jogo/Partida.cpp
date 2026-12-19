@@ -164,7 +164,7 @@ void spawnFighterBody(Engine* e, Fighter& f, glm::vec3 pos, float yaw) {
     if (spec["aparencia"].contains("modelo")) {
         static const char* kSufixo[4] = {"_minimo", "_leve", "_medio", ""};
         const std::string base = spec["aparencia"]["modelo"].get<std::string>();
-        for (int n = std::clamp(e->nivel, 0, 3); n < 3; ++n) {
+        for (int n = e->texturaAvancada ? 3 : std::clamp(e->nivel, 0, 3); n < 3; ++n) {
             const std::string nome = base + kSufixo[n];
             if (FILE* t = std::fopen(kitPath(e, "personagens/meshy/" + nome + ".bin").c_str(), "rb")) { std::fclose(t); spec["aparencia"]["modelo"] = nome; break; }
         }

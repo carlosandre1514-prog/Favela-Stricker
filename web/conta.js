@@ -58,10 +58,10 @@ const PACOTES = [
 ];
 
 const NIVEIS = [
-  { nome: 'Leve', info: 'Celulares de 3 a 4 GB (ex.: Galaxy A14). Sem sombras, personagens simplificados.' },
+  { nome: 'Leve', info: 'Celulares de 3 a 4 GB (ex.: Galaxy A14). Mapa simples, visão mais curta.' },
   { nome: 'Padrão', info: 'Celulares de 4 a 6 GB. Chão detalhado, mais luzes.' },
-  { nome: 'Intermediária', info: 'Celulares de 6 a 8 GB. Sombras perto, texturas melhores.' },
-  { nome: 'Ultra', info: 'Celulares top e computadores. Tudo liberado: texturas e modelos originais, sombras nítidas e longas, antisserrilhado, reflexos, visão longe.' },
+  { nome: 'Intermediária', info: 'Celulares de 6 a 8 GB. Mapa com texturas melhores e visão mais longe.' },
+  { nome: 'Ultra', info: 'Celulares top e computadores. Mapa no máximo: texturas originais, antisserrilhado, reflexos, visão longe.' },
 ];
 
 // ---------------- nível, XP e patente (como no Call of Duty: o XP da partida sobe o nível; a cada 5 níveis, patente nova) ----------------

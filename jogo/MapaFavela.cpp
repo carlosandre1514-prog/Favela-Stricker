@@ -1244,37 +1244,8 @@ void genFavela(Engine* e, Rng& r, glm::vec3& spawn, float& spawnYaw) {
         }
     }
 
-    // ---- ao fundo: morros e o Cristo no alto (sem colisão, fora do limite; sem as casinhas, para ficar leve) ----
-    {
-        auto far = [seed](float x, float z) {
-            float r2 = std::sqrt(x * x + z * z);
-            float hills = 6.f + fbm(x * 0.005f, z * 0.005f, 4, seed + 77) * 55.f;
-            float cristo = 45.f * std::exp(-glm::dot(glm::vec2(x + 120.f, z + 380.f), glm::vec2(x + 120.f, z + 380.f)) / (2.f * 60.f * 60.f));
-            return glm::mix(-30.f, hills + cristo, smooth01(170.f, 260.f, r2));
-        };
-        e->chunks.emplace_back();
-        TerrainChunk& c = e->chunks.back();
-        c.used = true;
-        std::vector<Vertex> v; std::vector<uint32_t> idx;
-        std::function<glm::vec3(float, float)> hint = [](float, float) { return glm::vec3(0.f, 1.f, 0.f); };
-        // 36x36 células de 39 m: os morros estão a centenas de metros e são suaves (antes 64x64, 8 mil triângulos)
-        terrainMesh(v, idx, -700.f, -700.f, 1400.f, 36, far, nullptr, &hint);
-        c.mesh = e->renderer.createMesh(v.data(), uint32_t(v.size()), idx.data(), uint32_t(idx.size()), false);
-        c.ground = addMeshObject(e, "Morros ao fundo", c.mesh, e->mats[int(Mat::Terrain)], glm::vec3(0.f), glm::vec3(1.f), glm::vec3(0.f), false);
-        if (GameObject* go = e->scene.get(c.ground)) if (go->meshRenderer) go->meshRenderer->castShadows = false;
-        c.cx = (1 << 20) + 1;
-        Geo& g = cells.at({1e4f, 0, 1e4f});
-        g.place(glm::vec3(0.f), 0.f);
-        MeshBuilder& p = g[Mat::Painted];
-        p.uvTile = {0.f, 0.f};
-        // Cristo Redentor (silhueta) no morro mais alto ao norte
-        glm::vec3 cb(-120.f, far(-120.f, -380.f) - 2.f, -380.f);
-        p.color = srgb(235, 232, 225);
-        p.box(cb + glm::vec3(-5.f, 0, -5.f), {10.f, 10.f, 10.f});
-        p.cylinder(cb + glm::vec3(0, 10.f, 0), cb + glm::vec3(0, 34.f, 0), 3.4f, 2.2f, 10);
-        p.box(cb + glm::vec3(-14.f, 29.f, -1.5f), {28.f, 3.f, 3.f});
-        p.cylinder(cb + glm::vec3(0, 34.f, 0), cb + glm::vec3(0, 38.f, 0), 1.6f, 1.2f, 10);
-    }
+    // (os morros de areia ao fundo e o Cristo saíram: só enchiam o horizonte com o shader do terreno, que é caro
+    // por pixel; o fundo agora é o céu com a neblina)
 
     cells.flush(e);
     addStaticBoxes(e, treeBoxes);

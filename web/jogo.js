@@ -170,7 +170,7 @@ function cartaoConta() {
 // Personagem da tela inicial: o da última partida (lado, roupa e arma com a skin equipada), que gira 360 graus
 // arrastando o dedo. Duas camadas do mesmo tamanho (tools/recortar_lobby.py), cada uma uma tira com os ângulos
 // lado a lado: o personagem na pose de segurar e a arma por cima.
-const LOBBY = { quadros: 24, largura: 409, altura: 480 };
+const LOBBY = { quadros: 24, largura: 682, altura: 618 };
 let anguloBoneco = 0;  // quadro mostrado (fica onde a pessoa deixou enquanto o app está aberto)
 function bonecoInicio() {
   const u = guardado.get('ultimo', null) || { time: guardado.get('lado', 0) };
@@ -678,11 +678,16 @@ function telaConfig(aba = 'sens') {
     const atual = motor.nivel();
     const fps = motor.fps();
     c.innerHTML = `<div class="niveis">${NIVEIS.map((n, i) => `<button class="nivel ${i === atual ? 'sel' : ''}" data-n="${i}"><span class="n">${n.nome}</span><small>${esc(n.info)}</small></button>`).join('')}</div>
-      <span class="dica">Trocar a qualidade reabre o jogo (as texturas e os modelos são preparados ao abrir). Se o jogo travar ou esquentar, use um nível abaixo.</span>
+      <span class="dica">A qualidade vale para o mapa (construções, chão, visão). Trocar reabre o jogo (as texturas e os modelos são preparados ao abrir). Se o jogo travar ou esquentar, use um nível abaixo.</span>
+      <div class="ajuste"><span class="nome">Textura avançada<small>personagens e armas com o modelo completo e a textura no máximo, em qualquer qualidade (usa mais memória; desligado, seguem a qualidade escolhida)</small></span><span class="cresce"></span><button class="chave ${motor.avancada() ? 'ligada' : ''}" id="c-avancada"></button></div>
       <div class="ajuste"><span class="nome">Quadros por segundo<small>30: sempre igual, esquenta menos (o melhor para celular fraco) · 60: mais fluido, pede um celular forte</small></span><span class="cresce"></span>
         <div class="segmento" role="radiogroup" aria-label="Quadros por segundo"><button role="radio" data-fps="30" class="${fps < 60 ? 'sel' : ''}" aria-checked="${fps < 60}">30 · estável</button>
         <button role="radio" data-fps="60" class="${fps >= 60 ? 'sel' : ''}" aria-checked="${fps >= 60}">60 · fluido</button></div></div>
       <span class="dica">Se o celular não segurar os quadros escolhidos, a resolução baixa um pouco sozinha durante a partida (e volta quando sobra folga).</span>`;
+    $('#c-avancada', c).onclick = async () => {
+      const on = !motor.avancada();
+      if (await confirmar(on ? 'Ligar a textura avançada?' : 'Desligar a textura avançada?', 'O jogo vai reabrir para trocar as texturas e os modelos. Sua conta continua conectada.', on ? 'Ligar' : 'Desligar')) motor.mudarAvancada(on);
+    };
     for (const b of $$('[data-fps]', c)) b.onclick = () => {
       const f = Number(b.dataset.fps);
       motor.mudarFps(f);

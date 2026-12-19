@@ -30,7 +30,7 @@ static void frame() {
 extern "C" {
 
 // Cria o WebGL 2 e o motor; qualidade 0 (leve) a 2 (alta). 1 = deu certo.
-EMSCRIPTEN_KEEPALIVE int web_iniciar(int quality) {
+EMSCRIPTEN_KEEPALIVE int web_iniciar(int quality, int avancada) {
     EmscriptenWebGLContextAttributes a;
     emscripten_webgl_init_context_attributes(&a);
     a.majorVersion = 2;
@@ -47,7 +47,7 @@ EMSCRIPTEN_KEEPALIVE int web_iniciar(int quality) {
     emscripten_webgl_enable_extension(ctx, "EXT_color_buffer_half_float");
     emscripten_webgl_enable_extension(ctx, "OES_texture_float_linear");
     emscripten_webgl_enable_extension(ctx, "EXT_texture_filter_anisotropic");
-    if (FILE* f = std::fopen("/jogo/qualidade.txt", "w")) { std::fprintf(f, "%d", quality); std::fclose(f); }
+    if (FILE* f = std::fopen("/jogo/qualidade.txt", "w")) { std::fprintf(f, "%d %d", quality, avancada ? 1 : 0); std::fclose(f); }
     g = jogo_criar("/jogo");  // motor + o jogo ligado nele
     if (!g) return 0;
     engine_set_quality(g, quality);
