@@ -1486,6 +1486,9 @@ int main(int argc, char** argv) {
         using nlohmann::json;
         eng::Engine* E = reinterpret_cast<eng::Engine*>(e);
         abrirPartida();
+        // a chuva saiu do jogo: o mapa da partida abre com ela desligada
+        std::printf("  chuva: modo %d, agora %.2f\n", E->rainMode, E->rain);
+        if (E->rainMode != 0 || E->rain > 0.f) { std::printf("  [ERRO] o mapa da partida ainda liga a chuva\n"); ++g_fail; }
         const int ordem[] = {1, 0, 1, 0};
         for (int k = 0; k < 4; ++k) {
             const int modo = ordem[k];

@@ -959,7 +959,7 @@ void genFavela(Engine* e, Rng& r, glm::vec3& spawn, float& spawnYaw) {
     e->renderer.fogDensity = 0.0018f;
     setTimeOfDay(e, 16.9f);   // fim de tarde, luz dourada
     e->dayCycleMin = 24.f;    // no Play: um dia por partida (~20 min: a noite passa mais rápido)
-    e->rainMode = 1;          // chuva às vezes (só gotas e céu fechado: leve no celular)
+    e->rainMode = 0;          // sem chuva (tirada do jogo: pesava no celular e o som seguia no lobby)
 }
 
 }  // namespace
