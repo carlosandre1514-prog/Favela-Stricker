@@ -14,15 +14,10 @@ const RARIDADES = { comum: 'Comum', rara: 'Rara', epica: 'Épica', lendaria: 'Le
 // Roupas (skins de personagem): os personagens da Meshy (motor: jogo/Partida.cpp kSkins, na mesma ordem). Todas
 // gratuitas. Polícia só usa farda; bandido só roupa de bandido.
 const ROUPAS = [
-  { key: 'soldado', nome: 'Soldado', time: 0, i: 0, preco: 0, raridade: 'comum' },
-  { key: 'pm', nome: 'PM', time: 0, i: 1, preco: 0, raridade: 'comum' },
-  { key: 'bope', nome: 'BOPE', time: 0, i: 2, preco: 0, raridade: 'comum' },
-  { key: 'exercito', nome: 'Selva', time: 0, i: 3, preco: 0, raridade: 'comum' },
-  { key: 'choque', nome: 'Choque', time: 0, i: 4, preco: 0, raridade: 'comum' },
-  { key: 'criminoso1', nome: 'Malandro', time: 1, i: 0, preco: 0, raridade: 'comum' },
-  { key: 'criminoso2', nome: 'Vapor', time: 1, i: 1, preco: 0, raridade: 'comum' },
-  { key: 'criminoso3', nome: 'Olheiro', time: 1, i: 2, preco: 0, raridade: 'comum' },
-  { key: 'criminoso4', nome: 'Frente', time: 1, i: 3, preco: 0, raridade: 'comum' },
+  { key: 'bope', nome: 'BOPE', time: 0, i: 0, preco: 0, raridade: 'comum' },
+  { key: 'guardiao', nome: 'Guardião Celestial', time: 0, i: 1, preco: 0, raridade: 'comum' },
+  { key: 'rei_sombrio', nome: 'Rei Sombrio', time: 1, i: 0, preco: 0, raridade: 'comum' },
+  { key: 'cria', nome: 'Cria da Quebrada', time: 1, i: 1, preco: 0, raridade: 'comum' },
 ];
 
 // Armas (compradas na partida com o $ dos abates). Os números são os do motor (Partida.cpp kGuns).

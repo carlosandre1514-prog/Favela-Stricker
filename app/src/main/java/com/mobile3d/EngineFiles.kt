@@ -13,6 +13,9 @@ object EngineFiles {
         for (velha in listOf("kit/personagens/skins", "kit/vegetacao", "kit/personagens/cabelos", "kit/personagens/colete",
                              "kit/personagens/equip", "kit/personagens/texturas", "kit/personagens/visual", "kit/personagens/base.glb",
                              "kit/personagens/soldado.glb", "kit/personagens/molde.json")) File(dir, velha).deleteRecursively()
+        // personagens que saíram do jogo (v0.80: ficaram BOPE, Guardião, Rei Sombrio e Cria)
+        for (velho in listOf("soldado", "pm", "exercito", "choque", "criminoso1", "criminoso2", "criminoso3", "criminoso4"))
+            File(dir, "kit/personagens/meshy").listFiles()?.filter { it.name.startsWith("${velho}.") || it.name.startsWith("${velho}_") }?.forEach { it.delete() }
         for (name in assets.list("").orEmpty()) {
             if (!(name.endsWith(".vert") || name.endsWith(".frag") || name.endsWith(".glsl") || name.endsWith(".jpg"))) continue
             assets.open(name).use { input -> File(dir, name).outputStream().use { input.copyTo(it) } }

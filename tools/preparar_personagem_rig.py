@@ -12,8 +12,10 @@ os braços descem da pose A para a de repouso do jogo GIRANDO OS OSSOS DO RIG (a
 Meshy pesou, sem esticar); depois a palma vira de frente (torção espalhada no antebraço) e a mão ganha os ossos
 dos dedos (o rig do Meshy não tem dedos).
 
-Uso: python3 tools/preparar_personagem_rig.py <modelo.glb> <rig.glb> <pasta_saida> <nome> [--colete colete.glb]
+Uso: python3 tools/preparar_personagem_rig.py <modelo.glb> <rig.glb> <pasta_saida> <nome> [--colete colete.glb] [--mao-bloco]
   --colete: veste o colete (o .glb do converter_meshy) no tronco; usado nos bandidos
+  --mao-bloco: personagem de mão em bloco (estilo boneco de blocos): a palma não gira e a mão fica inteira no osso da
+               mão (sem dividir o peso com os dedos), para o bloco não torcer nem amassar quando os dedos fecham
 """
 import json
 import os
@@ -80,6 +82,7 @@ def arc(a, b):
 def main():
     entrada, rig, saida, nome = sys.argv[1:5]
     colete = sys.argv[sys.argv.index('--colete') + 1] if '--colete' in sys.argv else None
+    bloco = '--mao-bloco' in sys.argv
     P, N, U, T, I, imgs = ler_glb(entrada)
     y0 = P[:, 1].min()
     H0 = P[:, 1].max() - y0
@@ -116,6 +119,16 @@ def main():
     Wm /= np.maximum(Wm.sum(1, keepdims=True), 1e-9)
     ji = {n: i for i, n in enumerate(nomes)}
     J0 = {n: RJpos[i].copy() for n, i in ji.items()}
+
+    if bloco:  # o que é do tronco mas fica pra fora da lateral do corpo, abaixo do ombro, é a axila do braço em pose A:
+        # vai com o braço (senão, com o braço levantado, sobra uma placa da roupa saindo da barriga)
+        for lado in ('Left', 'Right'):
+            a_ = J0[lado + 'Arm']
+            fora = (np.sign(P[:, 0]) == np.sign(a_[0])) & (np.abs(P[:, 0]) > abs(a_[0]) - 0.005 * H) & (P[:, 1] < a_[1]) & (P[:, 1] > J0['Hips'][1])
+            for n in ('Hips', 'Spine', 'Spine01', 'Spine02', lado + 'Shoulder'):
+                Wm[fora, ji[lado + 'Arm']] += Wm[fora, ji[n]]
+                Wm[fora, ji[n]] = 0
+            print(f'  axila {lado}: {int(fora.sum())} vértices passam do tronco para o braço')
 
     # ---- braços para baixo girando os ossos do rig (skin linear com os pesos do Meshy)
     rot = {n: np.eye(3) for n in nomes}
@@ -185,7 +198,7 @@ def main():
         medido[fraca]['n'] = -medido[fraca]['n']
     for lado in (1, -1):
         md = medido[lado]
-        teta = -np.arctan2(md['n'][0], md['n'][2])
+        teta = 0.0 if bloco else -np.arctan2(md['n'][0], md['n'][2])
         f = np.where(y < md['wy'], 1.0, np.clip((y - md['ey']) / max(1e-6, md['wy'] - md['ey']), 0, 1))
         f = np.where(md['braco'] & (y < md['ey']), f * f * (3 - 2 * f), 0.0)
         a = teta * f
@@ -215,7 +228,7 @@ def main():
             J[k + nd_ + '2'] = J[k + nd_ + '1'] + np.array([0, -(0.02 if nd_ == 'minimo' else 0.026) * H * esc, 0])
 
     # dedos: o peso da mão (do Meshy) se divide entre a palma e os ossos dos dedos, pela distância até cada osso
-    for lado, k, mao_i in ((1, 'l', LHA), (-1, 'r', RHA)):
+    for lado, k, mao_i in ((1, 'l', LHA), (-1, 'r', RHA)) if not bloco else ():
         md = medido[lado]
         base = 17 if lado > 0 else 27
         segs = [(mao_i, J[k + 'wr'], (J[k + 'indicador1'] + J[k + 'minimo1']) * 0.5)]
