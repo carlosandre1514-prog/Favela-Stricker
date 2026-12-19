@@ -16,3 +16,8 @@ Peças em `pecas/`: GLB em metros, base no chão (pivô em baixo, no centro), te
 - `escadas.py [pasta]` — refaz as escadas L, U e Z. Andar = 3 m; cada lance sobe meio andar (8 degraus de 18,75 × 28 cm).
   Também grava `<peça>.colisao.json` com as caixas de colisão (x0, y0, z0, x1, y1, z1) dos degraus e patamares.
 - `info.py arquivo.glb` — mostra triângulos, tamanho e texturas.
+- `casas_jogo.py` — junta as casas (casa1–casa5 e loja) para o jogo: grava `shaders/kit/mapa/casas.bin` (malha de
+  cada casa com UV no atlas), o atlas `shaders/materials/casas_alb.jpg` e a máscara do reboco `casas_mask.jpg` (o jogo
+  pinta o reboco com a cor da casa). Recorta a porta da frente do térreo de cada casa (tabela `PORTAS`: vão medido na
+  foto de frente e o z da parede) e grava o vão, as paredes de dentro e o degrau da frente; o jogo monta o cômodo do
+  térreo, o batente e a porta que abre quando alguém chega perto ou leva tiro. Rodar de novo quando trocar uma casa.

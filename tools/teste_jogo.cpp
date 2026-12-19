@@ -25,6 +25,7 @@
 #include "json.hpp"
 #include "platform/engine_c_api.h"
 #include "jogo/jogo_api.h"
+#include "jogo/MapaFavela.h"
 #include "assets/TextureManager.h"
 #include "engine/Engine.h"
 #include "jogo/Partida.h"
@@ -123,6 +124,12 @@ int main(int argc, char** argv) {
             float v[6] = {0, 0, 0, 0, 0.3f, 8.f};
             std::sscanf(l.substr(a, b - a).c_str(), "%f,%f,%f,%f,%f,%f", &v[0], &v[1], &v[2], &v[3], &v[4], &v[5]);
             a = b + 1;
+            if (v[1] <= -1000.f) {  // y = -1000 - h: h metros acima do chão naquele ponto
+                eng::Engine* E = reinterpret_cast<eng::Engine*>(e);
+                glm::vec3 hit; eng::GameObject* o = nullptr; float fr = 1.f;
+                const float h = -1000.f - v[1];
+                if (E->physics.raycastIgnoring({v[0], 300.f, v[2]}, {v[0], -100.f, v[2]}, nullptr, hit, o, fr)) v[1] = hit.y + h;
+            }
             engine_set_camera(e, v[0], v[1], v[2], v[3], v[4], v[5]);
             frames(e, 3);
             save(out, ("vista_" + std::to_string(k++) + ".png").c_str());
@@ -720,6 +727,142 @@ int main(int argc, char** argv) {
         return g_fail ? 1 : 0;
     }
     // Escada externa em zigue-zague (casa de 3 andares da favela): o boneco sobe da rua até a laje do telhado
+    // Escada externa em Z das casas do mapa (SO_ESCADA_Z=1): o boneco sobe a escada de duas casas (lance, patamar do
+    // fundo, vira, lance, patamar da frente... até a laje) e tem que terminar em cima da laje
+    if (std::getenv("SO_ESCADA_Z")) {
+        using nlohmann::json;
+        engine_import_project(e, json{{"formato", "motor3d-projeto"}, {"mapa", {{"semente", 5}, {"tipo", "favela"}}}, {"objetos", json::array()}}.dump().c_str());
+        std::vector<eng::CasaEscadaZ> casas = eng::favelaEscadasZ();
+        std::printf("  casas com escada em Z: %zu\n", casas.size());
+        if (casas.size() < 10) { std::printf("  [ERRO] poucas casas com escada em Z\n"); ++g_fail; }
+        std::sort(casas.begin(), casas.end(), [](const eng::CasaEscadaZ& a, const eng::CasaEscadaZ& b) {
+            return glm::length(glm::vec2(a.pos.x, a.pos.z - 40.f)) < glm::length(glm::vec2(b.pos.x, b.pos.z - 40.f));
+        });
+        std::vector<eng::CasaEscadaZ> teste;
+        for (const auto& c : casas) if (c.andares >= 2 && teste.size() < 1) teste.push_back(c);
+        for (const auto& c : casas) if (c.andares >= 3 && teste.size() < 2) teste.push_back(c);
+        for (const auto& c : casas) if (c.andares == 1 && teste.size() < 3) teste.push_back(c);
+        const int ch = engine_create_random_character(e, 7, 1);
+        engine_set_play(e, 1);
+        int n = 0;
+        for (const auto& C : teste) {
+            const float cy = std::cos(C.yaw), sy = std::sin(C.yaw);
+            auto mundo = [&](float lx, float lz) { return glm::vec3(C.pos.x + lx * cy + lz * sy, C.pos.y, C.pos.z - lx * sy + lz * cy); };
+            auto local = [&](glm::vec3 p) { float dx = p.x - C.pos.x, dz = p.z - C.pos.z; return glm::vec2(dx * cy - dz * sy, dx * sy + dz * cy); };
+            auto dirMundo = [&](glm::vec2 d) { return glm::vec2(d.x * cy + d.y * sy, -d.x * sy + d.y * cy); };
+            const float lane = 0.9f, xo = -C.w / 2, xoC = xo + lane * 0.5f, xiC = xo + lane + 0.05f + lane * 0.5f, xCasa = xo + 2.f * lane + 0.05f;
+            float Ld = 0.9f; if (C.d - 2.f * Ld > 3.f) Ld = (C.d - 3.f) * 0.5f;
+            const float zF = C.d / 2, zB = -C.d / 2;
+            placeChar(ch, mundo(xoC, zF - Ld * 0.5f) + glm::vec3(0.f, 0.4f, 0.f));
+            frames(e, 20);
+            int etapa = 0, andar = 0;
+            glm::vec3 fim = steer(ch, 2400, [&](glm::vec3 p) -> glm::vec2 {
+                glm::vec2 l = local(p);
+                switch (etapa) {
+                    case 0: if (l.y < zB + Ld * 0.45f) { etapa = 1; return {0.f, 0.f}; } return dirMundo({(xoC - l.x) * 3.f, -1.f});
+                    case 1: if (l.x > xiC - 0.05f) { etapa = 2; return {0.f, 0.f}; } return dirMundo({1.f, (zB + Ld * 0.5f - l.y) * 2.f});
+                    case 2: if (l.y > zF - Ld * 0.45f) { etapa = andar + 1 < C.andares ? 3 : 4; return {0.f, 0.f}; } return dirMundo({(xiC - l.x) * 3.f, 1.f});
+                    case 3: if (l.x < xoC + 0.05f) { ++andar; etapa = 0; return {0.f, 0.f}; } return dirMundo({-1.f, (zF - Ld * 0.5f - l.y) * 2.f});
+                    case 4: if (l.x > xCasa + 1.2f) { etapa = 5; return {0.f, 0.f}; } return dirMundo({1.f, 0.f});
+                    default: return {0.f, 0.f};
+                }
+            });
+            const glm::vec2 lf = local(fim);
+            const float laje = C.pos.y + C.andares * 3.f;
+            std::printf("  casa de %d andar(es) em %.1f %.1f: terminou em y %.2f (laje %.2f), x local %.2f, etapa %d\n", C.andares, C.pos.x, C.pos.z, fim.y, laje, lf.x, etapa);
+            engine_set_camera(e, fim.x, fim.y + 1.f, fim.z, C.yaw + 2.4f, 0.35f, 7.f);
+            frames(e, 2);
+            save(out, ("escada_z_" + std::to_string(n++) + ".png").c_str());
+            if (etapa < 5 || std::abs(fim.y - laje) > 0.4f) { std::printf("  [ERRO] não chegou na laje pela escada\n"); ++g_fail; }
+        }
+        engine_destroy(e);
+        std::printf(g_fail ? "FALHOU\n" : "OK\n");
+        return g_fail ? 1 : 0;
+    }
+    // Portas das casas do mapa (SO_PORTA_CASA=1): o boneco anda da viela para dentro do térreo (a porta abre sozinha),
+    // volta para fora, e um tiro de fora abre a porta (sem ninguém perto)
+    if (std::getenv("SO_PORTA_CASA")) {
+        using nlohmann::json;
+        eng::Engine* E = reinterpret_cast<eng::Engine*>(e);
+        engine_import_project(e, json{{"formato", "motor3d-projeto"}, {"mapa", {{"semente", 5}, {"tipo", "favela"}}}, {"objetos", json::array()}}.dump().c_str());
+        std::vector<eng::CasaPorta> portas = eng::favelaPortas();
+        std::printf("  casas com porta: %zu, portas no motor: %zu\n", portas.size(), E->doors.size());
+        if (portas.size() < 100) { std::printf("  [ERRO] poucas casas com porta\n"); ++g_fail; }
+        std::sort(portas.begin(), portas.end(), [](const eng::CasaPorta& a, const eng::CasaPorta& b) {
+            return glm::length(glm::vec2(a.pos.x, a.pos.z - 40.f)) < glm::length(glm::vec2(b.pos.x, b.pos.z - 40.f));
+        });
+        const int ch = engine_create_random_character(e, 7, 1);
+        engine_set_play(e, 1);
+        int n = 0, entrou = 0;
+        const int N = std::getenv("PORTAS") ? std::atoi(std::getenv("PORTAS")) : 6;
+        for (size_t k = 0; k < portas.size() && n < N; ++k) {
+            const eng::CasaPorta& C = portas[k];
+            const float cy = std::cos(C.yaw), sy = std::sin(C.yaw);
+            auto mundo = [&](float lx, float lz, float ly) { return glm::vec3(C.pos.x + lx * cy + lz * sy, C.pos.y + ly, C.pos.z - lx * sy + lz * cy); };
+            auto local = [&](glm::vec3 p) { float dx = p.x - C.pos.x, dz = p.z - C.pos.z; return glm::vec2(dx * cy - dz * sy, dx * sy + dz * cy); };
+            auto dirMundo = [&](glm::vec2 d) { return glm::vec2(d.x * cy + d.y * sy, -d.x * sy + d.y * cy); };
+            // começa na viela, 1,2 m na frente do lote, em cima do chão
+            placeChar(ch, mundo(C.x, C.zLote + 1.2f, 2.f));
+            frames(e, 40);
+            const glm::vec3 p0 = steer(ch, 1, [&](glm::vec3) { return glm::vec2(0.f); });
+            if (std::abs(local(p0).y - (C.zLote + 1.2f)) > 0.6f) continue;  // caiu em outro lugar (lote colado): pula
+            ++n;
+            const float alvo = C.zw - std::min(1.6f, C.fundo * 0.5f);
+            glm::vec3 dentro = steer(ch, 420, [&](glm::vec3 p) -> glm::vec2 {
+                glm::vec2 l = local(p);
+                if (l.y < alvo) return {0.f, 0.f};
+                return dirMundo({(C.x - l.x) * 3.f, -1.f});
+            });
+            const glm::vec2 ld = local(dentro);
+            const bool ok = ld.y < alvo + 0.3f && std::abs(dentro.y - (C.pos.y + C.piso)) < 0.35f;
+            std::printf("  porta %d em %.1f %.1f (vão %.2f m): dentro z local %.2f (alvo %.2f), y %.2f (piso %.2f) %s\n", n, C.pos.x, C.pos.z, C.w, ld.y, alvo, dentro.y,
+                        C.pos.y + C.piso, ok ? "entrou" : "NÃO ENTROU");
+            entrou += ok;
+            glm::vec3 fora = steer(ch, 420, [&](glm::vec3 p) -> glm::vec2 {
+                glm::vec2 l = local(p);
+                if (l.y > C.zLote + 0.8f) return {0.f, 0.f};
+                return dirMundo({(C.x - l.x) * 3.f, 1.f});
+            });
+            if (ok && local(fora).y < C.zLote + 0.5f) { std::printf("  [ERRO] não conseguiu sair pela porta (z local %.2f)\n", local(fora).y); ++g_fail; }
+            const glm::vec3 olho = mundo(C.x, C.zLote + 3.f, C.piso + 1.6f);
+            engine_set_camera(e, olho.x, olho.y, olho.z, C.yaw, 0.05f, 0.01f);
+            frames(e, 2);
+            save(out, ("porta_casa_fora_" + std::to_string(n) + ".png").c_str());
+            const glm::vec3 sala = mundo(C.x, C.zw - 0.25f, C.piso + 1.6f);  // de dentro, perto da porta, olhando o fundo
+            engine_set_camera(e, sala.x, sala.y, sala.z, C.yaw, 0.15f, 0.01f);
+            frames(e, 2);
+            save(out, ("porta_casa_dentro_" + std::to_string(n) + ".png").c_str());
+        }
+        if (entrou < n || n < 3) { std::printf("  [ERRO] entrou em %d de %d casas\n", entrou, n); ++g_fail; }
+        // tiro de fora numa porta fechada, com o boneco longe
+        if (!portas.empty()) {
+            const eng::CasaPorta& C = portas[0];
+            const float cy = std::cos(C.yaw), sy = std::sin(C.yaw);
+            auto mundo = [&](float lx, float lz, float ly) { return glm::vec3(C.pos.x + lx * cy + lz * sy, C.pos.y + ly, C.pos.z - lx * sy + lz * cy); };
+            placeChar(ch, mundo(C.x, C.zLote + 30.f, 10.f));
+            frames(e, 200);
+            const glm::vec3 c = mundo(C.x, C.zw - 0.06f, C.piso + 1.f);
+            eng::DoorRT* d = nullptr; float best = 1e9f;
+            for (auto& dr : E->doors) {
+                eng::GameObject* o = E->scene.get(dr.h);
+                if (!o) continue;
+                const float dd = glm::length(glm::vec3(o->transform.world() * glm::vec4(0.5f, 0.5f, 0.f, 1.f)) - c);
+                if (dd < best) { best = dd; d = &dr; }
+            }
+            const float a0 = d ? d->angle : 0.f;
+            const bool acertou = eng::tiroNasPortas(E, mundo(C.x, C.zLote + 3.f, C.piso + 1.f), mundo(C.x, C.zw - 2.f, C.piso + 1.f));
+            frames(e, 60);
+            std::printf("  tiro na porta (a %.2f m do centro): acertou=%d, ângulo %.2f -> %.2f\n", best, acertou, a0, d ? d->angle : 0.f);
+            if (!d || best > 0.8f || !acertou || std::abs(d->angle) < 0.3f) { std::printf("  [ERRO] tiro não abriu a porta da casa\n"); ++g_fail; }
+            const glm::vec3 olho = mundo(C.x + 1.5f, C.zLote + 3.5f, C.piso + 1.6f);
+            engine_set_camera(e, olho.x, olho.y, olho.z, C.yaw + 0.3f, 0.05f, 0.01f);
+            frames(e, 2);
+            save(out, "porta_casa_tiro.png");
+        }
+        engine_destroy(e);
+        std::printf(g_fail ? "FALHOU\n" : "OK\n");
+        return g_fail ? 1 : 0;
+    }
     if (std::getenv("SO_ESCADA_EXTERNA")) {
         engine_new_scene(e);
         const float W = 4.f, D = 5.f, lane = 0.9f;
@@ -1242,12 +1385,14 @@ int main(int argc, char** argv) {
         for (const char* a : armas) {
             abrirPartida();
             const int time = a[0] == 'a' ? 1 : 0;
-            jogo_rede_sala(e, 1, "eu", (std::string(R"([{"id":"eu","nome":"Eu","time":)") + std::to_string(time) + R"(,"skin":0,"arma":")" + a + R"("}])").c_str());
-            jogo_escolhas(e, time, 0, a, "");
+            const int skin = std::getenv("SKIN") ? std::atoi(std::getenv("SKIN")) : 0;
+            jogo_rede_sala(e, 1, "eu", (std::string(R"([{"id":"eu","nome":"Eu","time":)") + std::to_string(time) + R"(,"skin":)" + std::to_string(skin) + R"(,"arma":")" + a + R"("}])").c_str());
+            jogo_escolhas(e, time, skin, a, "");
             engine_set_first_person(e, 1);
             engine_set_play(e, 1);
             engine_set_camera(e, 0.f, 0.f, 0.f, 0.f, 0.05f, 3.f);
             frames(e, 60);
+            save(out, (std::string("parado_") + a + ".png").c_str());
             engine_player_aim(e, 1);
             frames(e, 40);
             save(out, (std::string("mira_") + a + ".png").c_str());
@@ -1707,6 +1852,12 @@ int main(int argc, char** argv) {
             float v[6] = {0, 8, 20, 3.6f, 0.42f, 115};
             std::sscanf(l.substr(a, b - a).c_str(), "%f,%f,%f,%f,%f,%f", &v[0], &v[1], &v[2], &v[3], &v[4], &v[5]);
             a = b + 1;
+            if (v[1] <= -1000.f) {  // y = -1000 - h: h metros acima do chão naquele ponto
+                eng::Engine* E = reinterpret_cast<eng::Engine*>(e);
+                glm::vec3 hit; eng::GameObject* o = nullptr; float fr = 1.f;
+                const float h = -1000.f - v[1];
+                if (E->physics.raycastIgnoring({v[0], 300.f, v[2]}, {v[0], -100.f, v[2]}, nullptr, hit, o, fr)) v[1] = hit.y + h;
+            }
             engine_set_camera(e, v[0], v[1], v[2], v[3], v[4], v[5]);
             frames(e, 4);
             char fn[32]; std::snprintf(fn, sizeof fn, "foto_%d.png", n++);

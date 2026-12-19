@@ -20,7 +20,7 @@ const char* matName(Mat m) {
                                   "Telha", "Concreto", "Asfalto", "Rua", "Calçada", "Grama", "Madeira", "Metal", "Metal escuro",
                                   "Plástico", "Quadra", "Água", "Terreno", "Pintura lisa", "Vidro", "Tijolo vermelho",
                                   "Fachada de tijolo", "Ardósia", "Mármore", "Terra", "Pedra", "Cerâmica", "Grafite",
-                                  "Alambrado", "Telha ondulada", "Pichações", "Lâmpada", "Cimentado"};
+                                  "Alambrado", "Telha ondulada", "Pichações", "Lâmpada", "Cimentado", "Casas"};
     return names[int(m)];
 }
 
@@ -35,6 +35,7 @@ MatParams matParams(Mat m) {
         case Mat::ChainLink: return {1.f, 1.f, 0, true};   // tela vista dos dois lados
         case Mat::Mural: return {1.f, 0.f, 0, false};
         case Mat::Corrugated: return {1.f, 0.f, 0, true};
+        case Mat::Casas: return {1.f, 0.f, 4, false};  // modo 4: o alfa da textura diz onde entra a cor do vértice
         default: return {1.f, 1.f, 0, false};
     }
 }
@@ -887,6 +888,18 @@ TexData generate(Mat m) {
         case Mat::Corrugated: return genCorrugated();
         case Mat::Mural: return genMurals();
         case Mat::Cement: return generate(Mat::Concrete);
+        case Mat::Casas: {  // atlas das casas da Meshy + máscara do reboco no alfa (tools/mapa/casas_jogo.py)
+            Pic a = loadPic("casas_alb.jpg"), m = loadPic("casas_mask.jpg");
+            if (!a) return genSolid(rgb(235, 230, 220), 0.9f, 0.f, 551, 0.1f);
+            TexData t;
+            t.w = a.w; t.h = a.h;
+            t.albedo = std::move(a.px);
+            const bool comMascara = m && m.w == t.w && m.h == t.h;
+            for (size_t i = 0; i < t.albedo.size(); i += 4) t.albedo[i + 3] = comMascara ? m.px[i] : 0;
+            t.orm.assign(t.albedo.size(), 0);
+            for (size_t i = 0; i < t.orm.size(); i += 4) { t.orm[i] = 255; t.orm[i + 1] = 222; t.orm[i + 2] = 0; t.orm[i + 3] = 255; }
+            return t;
+        }
         case Mat::Lamp: return genSolid(rgb(255, 245, 225), 0.3f, 0.f, 541, 0.f);
         default: return genSolid(rgb(200, 200, 200), 0.8f, 0.f, 1, 0.f);
     }

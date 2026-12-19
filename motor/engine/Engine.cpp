@@ -1,4 +1,5 @@
 #include "engine/Engine.h"
+#include <array>
 #include <algorithm>
 #include <map>
 #include <cctype>
@@ -1326,6 +1327,37 @@ void applyFirstPerson(Engine* e) {
                 int i = S.order[k];
                 in[i] = i == root || (S.parent[i] >= 0 && in[S.parent[i]]);
                 if (in[i]) a->palette[i] = M * a->global[i] * S.inverseBind[i];
+            }
+        }
+        // braços de perto: o braço e a mão do modelo, colados na câmera, tapavam meia tela e a arma sumia dentro da
+        // luva. Na primeira pessoa o braço e o antebraço ficam mais finos (só na grossura, o comprimento é o mesmo e
+        // a mão continua no cabo) e a mão fica menor, em volta do pulso. Os outros jogadores veem o boneco normal.
+        if (!scoped) {
+            auto J = [&](int cj) { return a->retarget ? a->retarget->targetOf[cj] : S.jointCount == CJ_Total ? cj : -1; };
+            static const float kGrossura[3] = {0.55f, 0.58f, 0.6f};  // braço, antebraço (só a grossura) e mão
+            for (const auto& lado : {std::array<int, 3>{CJ_LUpper, CJ_LFore, CJ_LHand}, std::array<int, 3>{CJ_RUpper, CJ_RFore, CJ_RHand}}) {
+                const int j[3] = {J(lado[0]), J(lado[1]), J(lado[2])};
+                if (j[0] < 0 || j[1] < 0 || j[2] < 0) continue;
+                // cada osso leva junto os ossos dele que não são do próximo trecho (torção, dedos)
+                int dono[kMaxJoints];
+                for (int k = 0; k < S.jointCount; ++k) {
+                    const int i = S.order[k];
+                    dono[i] = i == j[2] ? 2 : i == j[1] ? 1 : i == j[0] ? 0 : S.parent[i] >= 0 ? dono[S.parent[i]] : -1;
+                }
+                glm::mat4 M[3] = {glm::mat4(1.f), glm::mat4(1.f), glm::mat4(1.f)};
+                for (int t = 0; t < 3; ++t) {
+                    const glm::vec3 p = glm::vec3(a->global[j[t]][3]);
+                    glm::mat3 L(kGrossura[t]);
+                    if (t < 2) {  // afina em volta do eixo do osso (do começo dele até o começo do próximo)
+                        const glm::vec3 eixo = glm::vec3(a->global[j[t + 1]][3]) - p;
+                        if (glm::length(eixo) < 1e-5f) continue;
+                        const glm::vec3 u = glm::normalize(eixo);
+                        L += (1.f - kGrossura[t]) * glm::outerProduct(u, u);
+                    }
+                    M[t] = glm::translate(glm::mat4(1.f), p) * glm::mat4(L) * glm::translate(glm::mat4(1.f), -p);
+                }
+                for (int i = 0; i < S.jointCount; ++i)
+                    if (dono[i] >= 0) a->palette[i] = M[dono[i]] * a->global[i] * S.inverseBind[i];
             }
         }
         // boneco em bloco (esqueleto do motor): a parte de cima do braço, grossa e colada na câmera, também some;

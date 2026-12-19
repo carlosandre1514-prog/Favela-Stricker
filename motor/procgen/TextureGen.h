@@ -41,6 +41,7 @@ enum class Mat : uint8_t {
     Mural,         // atlas de pichações/grafites com texto (2 x 4 murais de 4 x 2 m, fundo transparente)
     Lamp,          // lâmpada (emissiva: acende à noite)
     Cement,        // cimentado do chão (becos, quintais): concreto que não faz sombra (tile 2 x 2 m)
+    Casas,         // casas da Meshy (atlas materials/casas_alb.jpg; alfa = máscara do reboco, pintado com a cor do vértice)
     Count
 };
 

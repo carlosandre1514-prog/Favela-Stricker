@@ -232,6 +232,10 @@ void main() {
     if (uEnergia.y > 0.0 && vSolto > 0.01 && any(greaterThan(abs(vCelula - vCelulaTri), vec3(0.01)))) discard;
     vec4 albedoS = texture(uAlbedoMap, vUV) * uAlbedoFactor * vColor;  // textura em sRGB: o GL já linearizou
     if (albedoS.a < uAlphaCutoff) discard;
+    if (uMode == 4) {  // casas da Meshy: o alfa da textura é a máscara do reboco, que recebe a cor da casa (cor do vértice)
+        vec4 t = texture(uAlbedoMap, vUV) * uAlbedoFactor;
+        albedoS = vec4(t.rgb * mix(vec3(1.0), vColor.rgb, t.a), 1.0);
+    }
     if (uMode == 1) {
         // Terreno: grama (textura) / rocha nas encostas / areia perto da água / neve no alto
         float slope = 1.0 - normalize(vNormal).y;

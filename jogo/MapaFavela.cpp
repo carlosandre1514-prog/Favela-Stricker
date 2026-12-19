@@ -4,6 +4,8 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
+#include <cstring>
+#include <string>
 #include <functional>
 #include <map>
 #include <set>
@@ -147,89 +149,354 @@ float favelaHeight(float x, float z, uint32_t seed) {
     return h;
 }
 
+// ---- casas da Meshy (tools/mapa: casas_jogo.py grava shaders/kit/mapa/casas.bin e o atlas materials/casas_alb.jpg)
+// Cada casa é um modelo (ou dois empilhados) esticado para o lote, com 3 m por andar. O reboco recebe a cor da
+// casa (máscara no alfa do atlas, Mat::Casas). Metade das casas fechadas tem escada externa em Z do lado -X:
+// lance de meio andar, patamar no fundo, vira e sobe o outro lance até o patamar da frente; assim a cada andar,
+// até a laje. As casas são maciças (colisão em caixa); a loja é aberta na frente (dá para entrar).
+struct CasaModelo {
+    float laje = 3.f, topo = 3.f;
+    bool aberta = false;
+    // porta da frente recortada no modelo (metros do modelo): x0, x1, soleira, topo e o z da parede da frente;
+    // paredes de dentro (x de cada lado e z do fundo) e o degrau na frente da porta (x0, x1, z da frente, altura)
+    bool temPorta = false;
+    float px0 = 0, px1 = 0, py0 = 0, py1 = 0, pz = 0, wx0 = 0, wx1 = 0, wz0 = 0, dx0 = 0, dx1 = 0, dz = 0, dy = 0;
+    std::vector<glm::vec3> p, n;
+    std::vector<glm::vec2> uv;
+    std::vector<uint32_t> idx;
+    glm::vec3 mn{1e9f}, mx{-1e9f};
+};
+enum { CM_Casa1, CM_Casa2, CM_Casa3, CM_Casa4, CM_Casa5, CM_Loja, CM_Count };
+constexpr int kAndaresModelo[CM_Count] = {1, 2, 1, 2, 3, 1};
+std::string gCasasArquivo;
+std::vector<CasaEscadaZ> gEscadasZ;
+std::vector<CasaPorta> gPortas;
+const std::vector<CasaModelo>& casasMeshy() {
+    static std::vector<CasaModelo> m;
+    static std::string lido;
+    if (lido == gCasasArquivo && !m.empty()) return m;
+    lido = gCasasArquivo;
+    m.clear();
+    FILE* f = std::fopen(gCasasArquivo.c_str(), "rb");
+    if (!f) { std::printf("[mapa] sem %s: casas simples\n", gCasasArquivo.c_str()); return m; }
+    char mag[4]; uint32_t ver = 0, n = 0;
+    bool ok = std::fread(mag, 1, 4, f) == 4 && std::fread(&ver, 4, 1, f) == 1 && std::fread(&n, 4, 1, f) == 1 &&
+              std::memcmp(mag, "CASA", 4) == 0 && ver == 2 && n == CM_Count;
+    for (uint32_t k = 0; ok && k < n; ++k) {
+        char nome[16]; float laje, topo; uint32_t aberta, nv, ni;
+        ok = std::fread(nome, 1, 16, f) == 16 && std::fread(&laje, 4, 1, f) == 1 && std::fread(&topo, 4, 1, f) == 1 &&
+             std::fread(&aberta, 4, 1, f) == 1 && std::fread(&nv, 4, 1, f) == 1 && std::fread(&ni, 4, 1, f) == 1 && nv < 200000 && ni < 600000;
+        uint32_t temPorta = 0; float pt[12];
+        ok = ok && std::fread(&temPorta, 4, 1, f) == 1 && std::fread(pt, 4, 12, f) == 12;
+        if (!ok) break;
+        CasaModelo c;
+        c.laje = laje; c.topo = topo; c.aberta = aberta != 0;
+        c.temPorta = temPorta != 0;
+        c.px0 = pt[0]; c.px1 = pt[1]; c.py0 = pt[2]; c.py1 = pt[3]; c.pz = pt[4];
+        c.wx0 = pt[5]; c.wx1 = pt[6]; c.wz0 = pt[7]; c.dx0 = pt[8]; c.dx1 = pt[9]; c.dz = pt[10]; c.dy = pt[11];
+        std::vector<float> v(size_t(nv) * 8);
+        c.idx.resize(ni);
+        ok = std::fread(v.data(), 4, v.size(), f) == v.size() && std::fread(c.idx.data(), 4, ni, f) == ni;
+        for (uint32_t i = 0; ok && i < nv; ++i) {
+            const float* q = &v[size_t(i) * 8];
+            c.p.push_back({q[0], q[1], q[2]}); c.n.push_back({q[3], q[4], q[5]}); c.uv.push_back({q[6], q[7]});
+            c.mn = glm::min(c.mn, c.p.back()); c.mx = glm::max(c.mx, c.p.back());
+        }
+        for (uint32_t i : c.idx) if (i >= nv) ok = false;
+        m.push_back(std::move(c));
+    }
+    std::fclose(f);
+    if (!ok) { std::printf("[mapa] %s inválido: casas simples\n", gCasasArquivo.c_str()); m.clear(); }
+    return m;
+}
+
+// cores do reboco (as mesmas da prévia das peças): branco, rosa, azul, verde, amarelo, salmão, lilás
+glm::vec4 corCasa(Rng& r) {
+    static const glm::vec4 c[7] = {glm::vec4(1.f), srgb(233, 143, 174), srgb(126, 182, 230), srgb(143, 207, 138),
+                                   srgb(243, 211, 106), srgb(241, 156, 114), srgb(183, 155, 224)};
+    return c[r.irange(0, 6)];
+}
+
+// escala e posição do modelo esticado na caixa (x0..x1, y0..y0+altura da laje, z0..z1): ponto = o + p * s
+void escalaModelo(const CasaModelo& c, glm::vec3 mn, glm::vec3 mx, glm::vec3& s, glm::vec3& o) {
+    const glm::vec3 tam = c.mx - c.mn;
+    s = glm::vec3((mx.x - mn.x) / std::max(tam.x, 0.01f), (mx.y - mn.y) / std::max(c.aberta ? c.topo : c.laje, 0.01f),
+                  (mx.z - mn.z) / std::max(tam.z, 0.01f));
+    o = glm::vec3(mn.x - c.mn.x * s.x, mn.y - c.mn.y * s.y, mn.z - c.mn.z * s.z);
+}
+
+// modelo esticado na caixa (x0..x1, y0..y0+altura da laje, z0..z1); a laje fica em y0 + laje
+void casaModelo(MeshBuilder& m, const CasaModelo& c, glm::vec3 mn, glm::vec3 mx, float laje, glm::vec4 cor) {
+    glm::vec3 s, o;
+    escalaModelo(c, mn, {mx.x, mn.y + laje, mx.z}, s, o);
+    m.color = cor;
+    const uint32_t base = uint32_t(m.v.size());
+    for (size_t i = 0; i < c.p.size(); ++i) {
+        glm::vec3 nn = glm::normalize(c.n[i] / s);
+        glm::vec3 t = std::abs(nn.y) < 0.9f ? glm::normalize(glm::cross(glm::vec3(0, 1, 0), nn)) : glm::vec3(1, 0, 0);
+        m.pushVertex(o + c.p[i] * s, nn, c.uv[i], t);
+    }
+    for (uint32_t i : c.idx) m.idx.push_back(base + i);
+}
+
+// lance de escada reto (degraus em placa + rampa invisível por cima): de (x0..x0+w, y0, zA) até (y0+rise, zB)
+void lanceEscada(Geo& g, float x0, float w, float y0, float zA, float zB, float rise) {
+    MeshBuilder& m = g[Mat::Concrete];
+    m.color = glm::vec4(1.f); m.uvTile = {1.f, 1.f};
+    const float dir = zB > zA ? 1.f : -1.f, run = std::abs(zB - zA);
+    const int n = std::max(4, int(rise / 0.18f + 0.5f));
+    for (int i = 0; i < n; ++i) {
+        float za = zA + dir * run * i / n, zb = zA + dir * run * (i + 1) / n;
+        float topY = y0 + rise * (i + 1) / n, bottom = std::max(y0 - 0.2f, topY - 0.38f);
+        m.box({x0, bottom, std::min(za, zb)}, {w, topY - bottom, std::abs(zb - za) + 0.001f});
+    }
+    const float th = std::atan2(rise, run), len = std::sqrt(rise * rise + run * run);
+    const glm::vec3 nrm(0.f, std::cos(th), -dir * std::sin(th));
+    const glm::vec3 c(x0 + w * 0.5f, y0 + rise * 0.5f, (zA + zB) * 0.5f);
+    g.colliderTilted(c - nrm * 0.12f, {w * 0.5f, 0.12f, len * 0.5f}, -dir * th);
+}
+
+// Térreo da casa por dentro: a porta da frente é recortada no modelo; aqui vão o batente, a folha (abre quando alguém
+// chega perto ou com tiro, como nas casas antigas), o cômodo com reboco, piso cerâmico e teto (camada de interior), uns
+// móveis e a colisão: paredes com o vão da porta e maciça do teto do térreo para cima.
+// mn/mx: caixa onde o modelo de baixo foi esticado (mx.y = laje dele); top = altura total da casa.
+void terreoComPorta(Geo& g, Rng& r, const CasaModelo& c, glm::vec3 mn, glm::vec3 mx, float top,
+                    const std::function<float(float, float)>& chao) {
+    glm::vec3 s, o;
+    escalaModelo(c, mn, mx, s, o);
+    const float X0 = mn.x, X1 = mx.x, Z0 = mn.z, Z1 = mx.z;
+    const float t = 0.12f;                                  // folga entre a casca do modelo e o reboco de dentro
+    const float zw = o.z + c.pz * s.z;                      // plano da parede da frente (fora)
+    const float zi = zw - t;                                // face de dentro da parede da frente
+    const float ix0 = o.x + c.wx0 * s.x + t, ix1 = o.x + c.wx1 * s.x - t, iz0 = o.z + c.wz0 * s.z + t;
+    const float dx0 = o.x + c.px0 * s.x, dx1 = o.x + c.px1 * s.x;
+    const float fy = std::max(0.f, o.y + c.py0 * s.y);     // piso de dentro = soleira
+    const float dy1 = o.y + c.py1 * s.y;                    // topo do vão
+    const float cy = std::min(std::max(dy1 + 0.25f, 2.65f), mx.y - 0.25f);  // teto do térreo
+    if (ix1 - ix0 < 1.5f || zi - iz0 < 1.5f || dx1 - dx0 < 0.6f) {  // não coube: casa maciça
+        g.collider({X0, 0.f, Z0}, {X1 - X0, top, Z1 - Z0});
+        return;
+    }
+    // colisão: fundo, lados, frente com o vão, maciça do teto para cima; piso (soleira) e degrau de fora
+    g.collider({X0, 0.f, Z0}, {X1 - X0, cy, iz0 - Z0});
+    g.collider({X0, 0.f, iz0}, {ix0 - X0, cy, zw - iz0});
+    g.collider({ix1, 0.f, iz0}, {X1 - ix1, cy, zw - iz0});
+    g.collider({ix0, 0.f, zi}, {dx0 - ix0, cy, t});
+    g.collider({dx1, 0.f, zi}, {ix1 - dx1, cy, t});
+    g.collider({dx0, dy1, zi}, {dx1 - dx0, cy - dy1, t});
+    g.collider({X0, cy, Z0}, {X1 - X0, top - cy, Z1 - Z0});
+    if (fy > 0.01f) g.collider({ix0, 0.f, iz0}, {ix1 - ix0, fy, zw - iz0});
+    if (c.dy > 0.05f) g.collider({o.x + c.dx0 * s.x, 0.f, zw}, {(c.dx1 - c.dx0) * s.x, c.dy * s.y, std::max(0.05f, (c.dz - c.pz) * s.z)});
+    // degraus de fora até o beco, se o chão na frente da porta é mais baixo que o piso
+    if (chao) {
+        const float drop = std::max(0.f, -chao((dx0 + dx1) * 0.5f, Z1 + 0.4f));
+        if (drop > 0.12f) {
+            MeshBuilder& cc = g[Mat::Concrete];
+            cc.color = glm::vec4(1.f); cc.uvTile = {1.f, 1.f};
+            const int n = std::min(3, int(std::ceil(drop / 0.36f)));
+            for (int k = 1; k < n + 1; ++k) {
+                const float yTop = -drop * k / (n + 1.f) + 0.0f, zA = Z1 + 0.32f * (k - 1);
+                cc.box({dx0 - 0.15f, -drop - 0.3f, zA}, {dx1 - dx0 + 0.3f, yTop + drop + 0.3f, 0.32f});
+                g.collider({dx0 - 0.15f, -drop - 0.3f, zA}, {dx1 - dx0 + 0.3f, yTop + drop + 0.3f, 0.32f});
+            }
+        }
+    }
+    // batente de madeira (cobre a espessura da parede no vão) e a folha da porta
+    {
+        DetailScope ds(g);
+        MeshBuilder& wd = g[Mat::Wood];
+        wd.color = srgb(120, 85, 55); wd.uvTile = {1.f, 1.f};
+        const float f = 0.07f, z = zi - 0.01f, dz = t + 0.04f;
+        wd.box({dx0 - f, fy, z}, {f, dy1 + f - fy, dz});
+        wd.box({dx1, fy, z}, {f, dy1 + f - fy, dz});
+        wd.box({dx0 - f, dy1, z}, {dx1 - dx0 + 2.f * f, f, dz});
+        if (fy > 0.01f) {
+            MeshBuilder& cc = g[Mat::Concrete];
+            cc.color = glm::vec4(1.f); cc.uvTile = {1.f, 1.f};
+            cc.box({dx0, 0.f, zi}, {dx1 - dx0, fy, zw - zi + 0.02f});
+        }
+    }
+    g.door({dx0, fy, zw - t * 0.5f}, dx1 - dx0, dy1 - fy, 0);
+    if (chao) gPortas.push_back({g.origin, g.yaw, (dx0 + dx1) * 0.5f, dx1 - dx0, zw, zi - iz0, fy, Z1});
+    // por dentro (só de perto): reboco nas 4 paredes, piso cerâmico, teto e móveis
+    InteriorScope in(g);
+    MeshBuilder& pl = g[Mat::Plaster];
+    static const glm::vec4 tons[4] = {srgb(232, 224, 208), srgb(214, 228, 222), srgb(236, 220, 205), srgb(222, 222, 234)};
+    pl.color = tons[r.irange(0, 3)]; pl.uvTile = {2.f, 2.f};
+    const float v = 0.02f, h = cy - fy;
+    pl.box({ix0, fy, iz0 - v}, {ix1 - ix0, h, v});                      // fundo
+    pl.box({ix0 - v, fy, iz0}, {v, h, zi - iz0});                        // esquerda
+    pl.box({ix1, fy, iz0}, {v, h, zi - iz0});                            // direita
+    pl.box({ix0, fy, zi}, {dx0 - ix0, h, v});                            // frente, dos lados do vão
+    pl.box({dx1, fy, zi}, {ix1 - dx1, h, v});
+    pl.box({dx0, dy1, zi}, {dx1 - dx0, h - (dy1 - fy), v});
+    pl.box({ix0, cy, iz0}, {ix1 - ix0, v, zi - iz0});                    // teto
+    MeshBuilder& ce = g[Mat::Ceramic];
+    ce.color = glm::vec4(1.f); ce.uvTile = {2.f, 2.f};
+    ce.box({ix0, fy - 0.03f, iz0}, {ix1 - ix0, 0.03f + 0.005f, zi - iz0});
+    // móveis encostados no fundo, longe da porta (com colisão): cama de um lado, mesa ou armário do outro
+    MeshBuilder& mv = g[Mat::Painted];
+    mv.uvTile = {0.f, 0.f};
+    const glm::vec4 madeira = srgb(110, 75, 45);
+    const bool portaEsq = (dx0 + dx1) * 0.5f < (ix0 + ix1) * 0.5f;
+    const float largura = ix1 - ix0, fundo = zi - iz0;
+    if (fundo > 2.6f && largura > 2.4f) {
+        const float bx = portaEsq ? ix1 - 1.0f : ix0 + 0.05f;  // cama do lado oposto à porta
+        mv.color = madeira; mv.box({bx, fy, iz0 + 0.05f}, {0.95f, 0.4f, 1.9f});
+        mv.color = srgb(230, 225, 210); mv.box({bx + 0.03f, fy + 0.4f, iz0 + 0.08f}, {0.89f, 0.14f, 1.84f});
+        g.collider({bx, fy, iz0 + 0.05f}, {0.95f, 0.55f, 1.9f});
+        const float mx0 = portaEsq ? ix0 + 0.1f : ix1 - 0.95f;
+        if (std::abs((mx0 + 0.425f) - (dx0 + dx1) * 0.5f) > 0.3f || fundo > 3.4f) {
+            mv.color = madeira; mv.box({mx0, fy, iz0 + 0.05f}, {0.85f, 0.75f, 0.55f});
+            mv.color = srgb(50, 50, 55); mv.box({mx0 + 0.2f, fy + 0.75f, iz0 + 0.12f}, {0.45f, 0.3f, 0.06f});  // tv
+            g.collider({mx0, fy, iz0 + 0.05f}, {0.85f, 0.75f, 0.55f});
+        }
+    }
+}
+
 // chao(x, z): o chão naquele ponto (coordenadas da casa) em relação ao piso do térreo (negativo: mais baixo)
 void favelaHouse(Geo& g, Rng& r, float w, float d, int floors, float footLow, bool frontOpen,
                  const std::function<float(float, float)>& chao) {
-    glm::vec4 paint = favelaPaint(r);
-    const bool brickBase = r.chance(0.3f), graffitiBase = !brickBase && r.chance(0.18f);
-    const bool rawUpper = r.chance(0.45f);
-    const bool outsideStairs = r.chance(0.5f);
-    const bool porchGround = frontOpen && r.chance(0.3f);
-    // Escada externa do lado -X. Com mais de um andar: zigue-zague em 2 corredores de 0,9 m (cada andar no outro
-    // corredor e no outro sentido, com patamar no fim de cada lance; o último lance chega colado na laje do
-    // telhado). Casa estreita ou curta demais para isso: a escada externa só vai até a primeira laje.
-    const bool zigzag = outsideStairs && floors > 1 && w - 1.85f >= 2.4f && d >= 5.f;  // fundo para lance + 2 patamares
-    const float lane = zigzag ? 0.9f : 1.f;
-    const float stairsBand = outsideStairs ? (zigzag ? 2.f * lane : lane) + 0.05f : 0.f;
-    float bw = w - stairsBand;
-    float bx = stairsBand * 0.5f;
-    float bd = porchGround ? d - 2.f : d;              // varanda coberta na frente
-    float bz = porchGround ? -1.f : 0.f;
+    (void)frontOpen;
+    const auto& M = casasMeshy();
+    // pilha de modelos (de baixo para cima) com o mesmo número de andares do lote
+    int pilha[2] = {-1, -1};
+    const float pk = r.f();
+    if (floors <= 1) pilha[0] = pk < 0.2f ? CM_Casa1 : pk < 0.32f ? CM_Loja : CM_Casa3;
+    else if (floors == 2) { if (pk < 0.4f) pilha[0] = CM_Casa4; else if (pk < 0.7f) pilha[0] = CM_Casa2; else { pilha[0] = CM_Casa3; pilha[1] = CM_Casa3; } }
+    else if (floors == 3) { if (pk < 0.4f) pilha[0] = CM_Casa5; else if (pk < 0.7f) { pilha[0] = CM_Casa4; pilha[1] = CM_Casa3; } else { pilha[0] = CM_Casa2; pilha[1] = CM_Casa3; } }
+    else { if (pk < 0.35f) { pilha[0] = CM_Casa4; pilha[1] = CM_Casa4; } else if (pk < 0.7f) { pilha[0] = CM_Casa5; pilha[1] = CM_Casa3; } else { pilha[0] = CM_Casa2; pilha[1] = CM_Casa4; } }
+    floors = kAndaresModelo[pilha[0]] + (pilha[1] >= 0 ? kAndaresModelo[pilha[1]] : 0);
+    const bool aberta = pilha[1] < 0 && (pilha[0] == CM_Casa1 || pilha[0] == CM_Loja);
+    const float andar = 3.f, top = floors * andar;
+    // escada externa em Z (lado -X): 2 corredores de 0,9 m; precisa de fundo para o lance + os 2 patamares
+    const float lane = 0.9f, band = 2.f * lane + 0.05f;
+    bool outsideStairs = !aberta && r.chance(0.5f) && d >= 4.3f && w - band >= 2.8f;
+    float drop = 0.f;
+    if (outsideStairs && chao) {
+        drop = std::max(0.f, -chao(-w / 2 + lane * 0.5f, d / 2 + 0.3f));
+        if (drop > 0.5f) outsideStairs = false;  // começo da escada alto demais em relação ao beco
+    }
+    if (std::getenv("MAPA_ESCADAS")) std::printf("  modelos %d+%d, %d andares, escada Z: %s (%.1f x %.1f)\n", pilha[0], pilha[1], floors, outsideStairs ? "sim" : "não", w, d);
+    const float bw = outsideStairs ? w - band : w, bx = outsideStairs ? band * 0.5f : 0.f, bd = d, bz = 0.f;
+    const bool brickBase = pilha[0] == CM_Casa1 || pilha[0] == CM_Casa2;
     // fundação até o chão (terreno inclinado)
     {
         MeshBuilder& f = g[brickBase ? Mat::Brick : Mat::Concrete];
         f.color = glm::vec4(1.f); f.uvTile = {1.f, 1.f};
-        if (footLow > 0.05f) {
-            f.box({-w / 2, -footLow - 0.3f, -d / 2}, {w, footLow + 0.3f, d});
-            g.collider({-w / 2, -footLow - 0.3f, -d / 2}, {w, footLow + 0.3f, d});
+        if (footLow > 0.05f) f.box({-w / 2, -footLow - 0.3f, -d / 2}, {w, footLow + 0.3f, d});
+        g.collider({-w / 2, -footLow - 0.3f, -d / 2}, {w, footLow + 0.3f, d});
+    }
+    // colisão da casa: maciça até a laje; a loja só tem as paredes (a frente é aberta, com dois pilares)
+    const float x0 = bx - bw / 2, x1 = bx + bw / 2, z0 = bz - bd / 2, z1 = bz + bd / 2;
+    if (pilha[0] == CM_Loja && pilha[1] < 0) {
+        const float t = 0.22f;
+        g.collider({x0, 0.f, z0}, {bw, top, t});
+        g.collider({x0, 0.f, z0}, {t, top, bd});
+        g.collider({x1 - t, 0.f, z0}, {t, top, bd});
+        g.collider({x0, 0.f, z1 - t}, {0.7f, top, t});
+        g.collider({x1 - 0.7f, 0.f, z1 - t}, {0.7f, top, t});
+        g.collider({x0, top - 0.5f, z1 - t}, {bw, 0.5f, t});  // verga em cima da porta de enrolar
+    } else if (M.size() == CM_Count && M[pilha[0]].temPorta) {
+        terreoComPorta(g, r, M[pilha[0]], {x0, 0.f, z0}, {x1, kAndaresModelo[pilha[0]] * andar, z1}, top, chao);
+    } else {
+        g.collider({x0, 0.f, z0}, {bw, top, bd});
+    }
+    // modelo de cima com porta recortada (a porta do térreo dele): fica fechada, uma folha de madeira no vão
+    if (M.size() == CM_Count && pilha[1] >= 0 && M[pilha[1]].temPorta) {
+        const float y = kAndaresModelo[pilha[0]] * andar;
+        glm::vec3 s, o;
+        escalaModelo(M[pilha[1]], {x0, y, z0}, {x1, y + kAndaresModelo[pilha[1]] * andar, z1}, s, o);
+        const CasaModelo& c = M[pilha[1]];
+        MeshBuilder& wd = g[Mat::Wood];
+        wd.color = srgb(150, 110, 75); wd.uvTile = {1.f, 1.f};
+        wd.box({o.x + c.px0 * s.x, o.y + c.py0 * s.y, o.z + c.pz * s.z - 0.1f}, {(c.px1 - c.px0) * s.x, (c.py1 - c.py0) * s.y, 0.08f});
+    }
+    glm::vec4 cores[2] = {corCasa(r), glm::vec4(1.f)};
+    cores[1] = r.chance(0.5f) ? cores[0] : corCasa(r);
+    {
+        DetailScope houseDetail(g);  // casa completa só de perto; de longe vale o bloco simples (no fim)
+        MeshBuilder& m = g[Mat::Casas];
+        m.uvTile = {0.f, 0.f};
+        if (M.size() == CM_Count) {
+            float y = 0.f;
+            for (int k = 0; k < 2 && pilha[k] >= 0; ++k) {
+                const float h = kAndaresModelo[pilha[k]] * andar;
+                casaModelo(m, M[pilha[k]], {x0, y, z0}, {x1, y + h, z1}, h, cores[k]);
+                y += h;
+            }
+        } else {  // sem o arquivo das casas: bloco com a textura de fachada
+            MeshBuilder& b = g[Mat::FacadeHouse];
+            b.color = cores[0]; b.uvTile = {3.f, 2.85f};
+            b.box({x0, 0.f, z0}, {bw, top, bd});
         }
     }
-    float y = 0.f;
-    DetailScope houseDetail(g);  // casa completa só de perto; de longe vale o bloco simples (no fim)
-    g.offset({bx, 0.f, bz});
-    for (int f = 0; f < floors; ++f) {
-        ModuleSpec ms;
-        ms.w = bw; ms.d = bd; ms.h = 2.7f;
-        ms.floor = f == 0;
-        ms.slab = true;
-        ms.wallMat = f == 0 ? (brickBase ? Mat::Brick : graffitiBase ? Mat::Graffiti : Mat::Plaster)
-                            : (rawUpper ? Mat::Brick : brickBase ? Mat::Brick : Mat::Plaster);
-        ms.wallColor = paint;
-        ms.floorMat = r.chance(0.6f) ? Mat::Ceramic : Mat::Concrete;
-        ms.walls[0] = f == 0 ? MW_Door : (r.chance(0.8f) ? MW_Window : MW_Plain);
-        ms.walls[1] = r.chance(0.5f) ? MW_Window : MW_Plain;
-        ms.walls[2] = r.chance(0.25f) ? MW_Window : MW_Plain;
-        ms.walls[3] = r.chance(0.25f) ? MW_Window : MW_Plain;
-        if (bw < 3.2f || bd < 3.2f) ms.walls[2] = ms.walls[3] = MW_Plain;
-        // acesso à laje: escada externa em todo andar, ou interna (reta) quando cabe
-        if (outsideStairs && (zigzag || f == 0)) {
-            ms.stairs = SK_Outside;
-            ms.stairsW = lane;
-            const int fromTop = floors - 1 - f;               // o último lance fica no corredor colado na casa
-            ms.stairsLane = zigzag ? fromTop % 2 : 0;
-            ms.stairsToFront = zigzag && f % 2 == 1;         // lances alternam o sentido
-            ms.stairsZigzag = zigzag;
-            if (f == 0 && chao) {  // o primeiro lance começa no chão de verdade (no lado de baixo do morro)
-                const float sx = bx - bw / 2 - lane * float(ms.stairsLane + 1) + lane * 0.5f;
-                const float sz = bz + (ms.stairsToFront ? -bd / 2 : bd / 2);
-                ms.stairsDrop = std::clamp(-chao(sx, sz), 0.f, 4.f);
-                if (std::getenv("MAPA_ESCADAS")) std::printf("  escada externa: começa %.2f m abaixo do piso\n", ms.stairsDrop);
-            }
-        } else if (outsideStairs) {
-        } else if (bd >= 4.4f && bw >= 3.4f) ms.stairs = SK_Straight;
-        ms.porch = f == 0 ? porchGround : (frontOpen && r.chance(0.3f));
-        ms.porchD = f == 0 ? 2.f : 1.1f;
-        ms.parapet = f == floors - 1 && r.chance(0.35f);
-        g.offset({0.f, y, 0.f});
-        buildModule(g, ms);
-        g.offset({0.f, -y, 0.f});
-        y += moduleTop(ms);
+    // escada externa em Z
+    if (outsideStairs) {
+        if (chao) gEscadasZ.push_back({g.origin, g.yaw, w, d, floors});
+        const float xo = -w / 2, xi = -w / 2 + lane + 0.05f;  // corredor de fora e de dentro (colado na casa)
+        float Ld = 0.9f, R = d - 2.f * Ld;
+        if (R > 3.f) { Ld = (d - 3.f) * 0.5f; R = 3.f; }
+        const float zF = d / 2, zB = -d / 2;
+        MeshBuilder& c = g[Mat::Concrete];
+        c.color = glm::vec4(1.f); c.uvTile = {1.f, 1.f};
+        // começo: piso no chão na frente do corredor de fora (e um degrau se o beco é mais baixo)
+        c.box({xo, -footLow - 0.3f, zF - Ld}, {lane, footLow + 0.3f, Ld});
+        g.collider({xo, -footLow - 0.3f, zF - Ld}, {lane, footLow + 0.3f, Ld});
+        if (drop > 0.08f) {
+            c.box({xo, -drop - 0.3f, zF}, {lane, 0.3f + drop * 0.5f, 0.32f});
+            g.collider({xo, -drop - 0.3f, zF}, {lane, 0.3f + drop * 0.5f, 0.32f});
+        }
+        for (int f = 0; f < floors; ++f) {
+            const float y0 = f * andar;
+            lanceEscada(g, xo, lane, y0, zF - Ld, zB + Ld, andar * 0.5f);              // sobe para o fundo
+            c.box({xo, y0 + andar * 0.5f - 0.2f, zB}, {band, 0.2f, Ld});                  // patamar do fundo
+            g.collider({xo, y0 + andar * 0.5f - 0.2f, zB}, {band, 0.2f, Ld});
+            lanceEscada(g, xi, lane, y0 + andar * 0.5f, zB + Ld, zF - Ld, andar * 0.5f);  // vira e sobe para a frente
+            c.box({xo, y0 + andar - 0.2f, zF - Ld}, {band, 0.2f, Ld});                   // patamar da frente
+            g.collider({xo, y0 + andar - 0.2f, zF - Ld}, {band, 0.2f, Ld});
+            // guarda-corpo (colisão): lado de fora, entre os corredores, fundo e frente do patamar de cima
+            g.collider({xo - 0.06f, y0, zB}, {0.06f, andar + 1.f, d});
+            g.collider({xo + lane, y0 - 0.2f, zB + Ld}, {0.05f, andar + 1.2f, R});
+            g.collider({xo, y0 + andar * 0.5f, zB - 0.06f}, {band, 1.f, 0.06f});
+            g.collider({xo, y0 + andar, zF}, {band, 1.f, 0.06f});
+        }
+        // pilares nos cantos de fora e o corrimão de ferro (só de perto)
+        c.box({xo, -footLow - 0.3f, zB}, {0.2f, top + footLow + 0.3f - 0.2f, 0.2f});
+        c.box({xo, -footLow - 0.3f, zF - 0.2f}, {0.2f, top + footLow + 0.3f - 0.2f, 0.2f});
+        DetailScope ds(g);
+        MeshBuilder& fe = g[Mat::GunMetal];
+        fe.color = glm::vec4(1.f); fe.uvTile = {0.f, 0.f};
+        auto barra = [&](glm::vec3 a, glm::vec3 b) { segBox(fe, a, b, 0.025f); };
+        for (int f = 0; f < floors; ++f) {
+            const float y0 = f * andar, yM = y0 + andar * 0.5f, yT = y0 + andar;
+            const float xm = xo + lane + 0.025f;
+            barra({xo + 0.03f, y0 + 1.f, zF - Ld}, {xo + 0.03f, yM + 1.f, zB + Ld});        // lance de fora
+            barra({xm, y0 + 1.f, zF - Ld}, {xm, yM + 1.f, zB + Ld});
+            barra({xm, yM + 1.f, zB + Ld}, {xm, yT + 1.f, zF - Ld});                        // lance de dentro
+            barra({xo + 0.03f, yM + 1.f, zB + 0.03f}, {xo + band, yM + 1.f, zB + 0.03f});  // patamar do fundo
+            barra({xo + 0.03f, yM + 1.f, zB + 0.03f}, {xo + 0.03f, yM + 1.f, zB + Ld});
+            barra({xo + 0.03f, yT + 1.f, zF - 0.03f}, {xo + band, yT + 1.f, zF - 0.03f});  // patamar da frente
+            barra({xo + 0.03f, yT + 1.f, zF - Ld}, {xo + 0.03f, yT + 1.f, zF - 0.03f});
+            for (glm::vec3 p : {glm::vec3(xo + 0.03f, y0, zF - Ld), glm::vec3(xo + 0.03f, yM, zB + Ld), glm::vec3(xm, yM, zB + Ld),
+                                glm::vec3(xm, yT, zF - Ld), glm::vec3(xo + 0.03f, yM, zB + 0.03f), glm::vec3(xo + band - 0.03f, yM, zB + 0.03f),
+                                glm::vec3(xo + 0.03f, yT, zF - 0.03f), glm::vec3(xo + band - 0.03f, yT, zF - 0.03f)})
+                barra(p, p + glm::vec3(0.f, 1.f, 0.f));
+        }
     }
-    g.offset({-bx, 0.f, -bz});
-    // pichação/grafite numa parede lateral lisa do térreo
-    if (r.chance(0.28f) && bd > 3.2f) {
-        bool plus = outsideStairs || r.chance(0.5f);  // do lado da escada externa não
-        float mw = std::min(bd - 0.6f, 3.2f);
-        muralQuad(g, r.irange(0, kMuralCount - 1), {bx + (plus ? bw / 2 : -bw / 2), 0.15f + 0.4f + mw * 0.25f, bz},
-                  {plus ? 1.f : -1.f, 0.f, 0.f}, mw);
+    if (aberta) {  // casa sem laje (paredes de tijolo / loja): sem coisas em cima
+        FarScope fs(g);
+        MeshBuilder& wf = g[brickBase ? Mat::BrickWindow : Mat::FacadeHouse];
+        wf.color = brickBase ? glm::vec4(1.f) : cores[0];
+        wf.uvTile = brickBase ? glm::vec2(2.5f, 2.7f) : glm::vec2(3.f, 2.85f);
+        wf.box({x0, 0.f, z0}, {bw, top, bd}, 4);
+        return;
     }
     // laje: caixa d'água, telhado de fibrocimento, varal, antena, parabólica, vergalhões
     DetailScope ds(g);
-    const float top = y;
     MeshBuilder& p = g[Mat::Painted];
     p.uvTile = {0.f, 0.f};
-    // caixa d'água: com escada externa (lado -X), sempre do outro lado (antes às vezes ficava bem onde a escada chega
-    // na laje e tapava a subida)
+    // caixa d'água: com escada externa (lado -X), sempre do outro lado (não tapa a subida)
     const bool txMais = r.chance(0.5f) || outsideStairs;
     float tx = txMais ? bx + bw / 2 - 0.8f : bx - bw / 2 + 0.8f, tz = bz - bd / 2 + 0.8f;
     if (r.chance(0.85f)) {
@@ -242,12 +509,12 @@ void favelaHouse(Geo& g, Rng& r, float w, float d, int floors, float footLow, bo
     if (r.chance(0.35f)) {  // meia-água de telha ondulada em cima de parte da laje
         MeshBuilder& t = g[Mat::Corrugated];
         t.color = glm::vec4(1.f); t.uvTile = {2.f, 2.f};
-        float x0 = bx - bw / 2, x1 = bx + bw / 2, z0 = bz + bd * 0.05f, z1 = bz + bd / 2;
+        float ax0 = bx - bw / 2, ax1 = bx + bw / 2, az0 = bz + bd * 0.05f, az1 = bz + bd / 2;
         float y0 = top + 2.2f, y1 = top + 1.9f;
-        t.quad({x0, y0, z0}, {x0, y1, z1}, {x1, y1, z1}, {x1, y0, z0});
+        t.quad({ax0, y0, az0}, {ax0, y1, az1}, {ax1, y1, az1}, {ax1, y0, az0});
         MeshBuilder& m = g[Mat::Wood];
         m.color = glm::vec4(1.f); m.uvTile = {0.f, 0.f};
-        for (float x : {x0 + 0.1f, x1 - 0.2f}) m.box({x, top, z1 - 0.2f}, {0.1f, 1.9f, 0.1f});
+        for (float x : {ax0 + 0.1f, ax1 - 0.2f}) m.box({x, top, az1 - 0.2f}, {0.1f, 1.9f, 0.1f});
     }
     if (r.chance(0.35f)) {  // varal com roupa
         MeshBuilder& m = g[Mat::GunMetal];
@@ -268,30 +535,14 @@ void favelaHouse(Geo& g, Rng& r, float w, float d, int floors, float footLow, bo
         MeshBuilder& m = g[Mat::GunMetal];
         m.box({c.x - 0.03f, top, c.z - 0.03f}, {0.06f, 0.9f, 0.06f});
     }
-    if (r.chance(0.3f)) {  // vergalhões nos cantos (obra que vai continuar)
-        MeshBuilder& m = g[Mat::GunMetal];
-        for (float sx : {-1.f, 1.f})
-            for (float sz : {-1.f, 1.f}) {
-                glm::vec3 c(bx + sx * (bw / 2 - 0.1f), top, bz + sz * (bd / 2 - 0.1f));
-                for (int k = 0; k < 3; ++k) segBox(m, c + glm::vec3(k * 0.04f, 0, 0), c + glm::vec3(k * 0.04f + r.range(-0.05f, 0.05f), r.range(0.6f, 1.1f), 0), 0.02f);
-            }
-    }
-    if (r.chance(0.25f)) {  // vasos de planta
-        for (int k = 0; k < 3; ++k) {
-            glm::vec3 c(bx + r.range(-bw / 2 + 0.4f, bw / 2 - 0.4f), top, bz + bd / 2 - 0.35f);
-            p.color = srgb(150, 80, 50);
-            p.box(c - glm::vec3(0.15f, 0, 0.15f), {0.3f, 0.3f, 0.3f});
-            p.color = srgb(60, 130, 50);
-            p.boxC(c + glm::vec3(0, 0.5f, 0), {0.45f, 0.4f, 0.45f});
-        }
-    }
     // de longe: bloco com textura de janelas na mesma cor, laje e caixa d'água
     {
         FarScope fs(g);
-        MeshBuilder& w = g[brickBase || rawUpper ? Mat::BrickWindow : Mat::FacadeHouse];
-        w.color = brickBase || rawUpper ? glm::vec4(1.f) : paint;
-        w.uvTile = brickBase || rawUpper ? glm::vec2(2.5f, 2.7f) : glm::vec2(3.f, 2.85f);
-        w.box({bx - bw / 2, 0.f, bz - bd / 2}, {bw, top, bd}, 4);
+        const bool tij = brickBase && pilha[1] < 0;
+        MeshBuilder& wf = g[tij ? Mat::BrickWindow : Mat::FacadeHouse];
+        wf.color = tij ? glm::vec4(1.f) : cores[0];
+        wf.uvTile = tij ? glm::vec2(2.5f, 2.7f) : glm::vec2(3.f, 2.85f);
+        wf.box({bx - bw / 2, 0.f, bz - bd / 2}, {bw, top, bd}, 4);
         MeshBuilder& c = g[Mat::Concrete];
         c.color = glm::vec4(1.f); c.uvTile = {2.f, 2.f};
         c.box({bx - bw / 2 - 0.05f, top - 0.15f, bz - bd / 2 - 0.05f}, {bw + 0.1f, 0.2f, bd + 0.1f}, 4);
@@ -301,7 +552,47 @@ void favelaHouse(Geo& g, Rng& r, float w, float d, int floors, float footLow, bo
     }
 }
 
+// Meio-fio e calçada num pedaço da beira de uma rua (e0..e1 na beira do asfalto, n0/n1 apontando para o lado da
+// calçada): meio-fio de concreto 15 cm acima do asfalto e 22 cm de largura, calçada atrás dele com larg metros e a borda
+// de trás descendo até o chão. Colisão: uma caixa inclinada por pedaço com o topo na altura da calçada.
+void calcadaPedaco(Geo& g, const HeightFn& H, glm::vec2 e0, glm::vec2 e1, glm::vec2 n0, glm::vec2 n1, float larg) {
+    const float hc = 0.15f, mf = 0.22f;
+    auto alto = [&](glm::vec2 q) { return H(q.x, q.y) + 0.06f + hc; };
+    const glm::vec2 c0 = e0 + n0 * mf, c1 = e1 + n1 * mf, i0 = e0 + n0 * larg, i1 = e1 + n1 * larg;
+    const glm::vec3 E0(e0.x, alto(e0), e0.y), E1(e1.x, alto(e1), e1.y);
+    const glm::vec3 C0(c0.x, alto(e0), c0.y), C1(c1.x, alto(e1), c1.y);
+    const glm::vec3 I0(i0.x, std::max(alto(e0), H(i0.x, i0.y) + 0.03f), i0.y), I1(i1.x, std::max(alto(e1), H(i1.x, i1.y) + 0.03f), i1.y);
+    auto quadCima = [](MeshBuilder& m, glm::vec3 a, glm::vec3 b, glm::vec3 c, glm::vec3 d) {  // vira para cima
+        if (glm::cross(b - a, d - a).y < 0.f) m.quad(a, d, c, b); else m.quad(a, b, c, d);
+    };
+    MeshBuilder& mfio = g[Mat::Concrete];
+    mfio.color = glm::vec4(0.92f, 0.92f, 0.9f, 1.f); mfio.uvTile = {0.f, 0.f};
+    quadCima(mfio, E0, E1, C1, C0);
+    // face do meio-fio virada para o asfalto (do asfalto até o topo)
+    const glm::vec3 B0 = E0 - glm::vec3(0.f, hc + 0.08f, 0.f), B1 = E1 - glm::vec3(0.f, hc + 0.08f, 0.f);
+    const glm::vec3 fora3 = glm::vec3(-n0.x, 0.f, -n0.y);
+    if (glm::dot(glm::cross(E1 - E0, B0 - E0), fora3) > 0.f) mfio.quad(E0, E1, B1, B0); else mfio.quad(E0, B0, B1, E1);
+    MeshBuilder& cal = g[Mat::Sidewalk];
+    cal.color = glm::vec4(1.f); cal.uvTile = {0.f, 0.f};
+    const float L = glm::length(e1 - e0);
+    glm::vec2 uvc[4] = {{0.f, 0.f}, {L / 2.f, 0.f}, {L / 2.f, larg / 2.f}, {0.f, larg / 2.f}};
+    if (glm::cross(C1 - C0, I0 - C0).y < 0.f) { glm::vec2 u2[4] = {uvc[0], uvc[3], uvc[2], uvc[1]}; cal.quad(C0, I0, I1, C1, u2); }
+    else cal.quad(C0, C1, I1, I0, uvc);
+    // borda de trás descendo até o chão (onde o morro é mais baixo que a calçada)
+    const glm::vec3 D0(i0.x, H(i0.x, i0.y) - 0.3f, i0.y), D1(i1.x, H(i1.x, i1.y) - 0.3f, i1.y);
+    const glm::vec3 tras3(n0.x, 0.f, n0.y);
+    if (glm::dot(glm::cross(I1 - I0, D0 - I0), tras3) > 0.f) cal.quad(I0, I1, D1, D0); else cal.quad(I0, D0, D1, I1);
+    // colisão: caixa inclinada ao longo do pedaço (topo na altura da calçada no meio da largura)
+    const glm::vec2 cm = (e0 + e1 + i0 + i1) * 0.25f, u = glm::normalize(e1 - e0);
+    const float hA = alto(e0), hB = alto(e1), pitch = std::atan2(hB - hA, L);
+    const float yaw = std::atan2(u.x, u.y);
+    // (direto na lista: place() começaria uma peça nova do mapa editável a cada pedaço)
+    g.colliders.push_back({glm::vec3(cm.x, (hA + hB) * 0.5f - 0.25f, cm.y), glm::vec3(larg * 0.5f, 0.25f, L * 0.5f + 0.02f), yaw, -pitch});
+}
+
 void genFavela(Engine* e, Rng& r, glm::vec3& spawn, float& spawnYaw) {
+    gCasasArquivo = kitPath(e, "mapa/casas.bin");
+    gEscadasZ.clear(); gPortas.clear();
     const float half = 130.f;
     const uint32_t seed = e->mapSeed;
     HeightFn H = [seed](float x, float z) { return favelaHeight(x, z, seed); };
@@ -313,11 +604,21 @@ void genFavela(Engine* e, Rng& r, glm::vec3& spawn, float& spawnYaw) {
         c.used = true;
         std::vector<Vertex> v; std::vector<uint32_t> idx;
         const int res = 220;
-        std::function<glm::vec3(float, float)> hint = [](float x, float z) {
+        // chão de dentro da favela: concreto na maior parte, com manchas de terra batida e de grama (uns 15 a 25 m),
+        // como os terrenos baldios e os quintais entre as casas. mancha: 0 concreto, 1 sem concreto; grama: 0 terra, 1 grama
+        auto manchas = [seed](float x, float z) {
+            const float q = fbm(x * 0.045f + 3.7f, z * 0.045f - 1.3f, 3, seed + 31u);
+            const float tipo = fbm(x * 0.03f - 8.1f, z * 0.03f + 5.2f, 2, seed + 47u);
+            const float centro = 1.f - smooth01(12.f, 22.f, glm::length(glm::vec2(x, z - 6.f)));  // largo do meio: concreto
+            return glm::vec2(smooth01(0.53f, 0.6f, q) * (1.f - centro), smooth01(0.48f, 0.56f, tipo));
+        };
+        std::function<glm::vec3(float, float)> hint = [manchas](float x, float z) {
             float s = favelaEdge(x, z);
             float town = 1.f - smooth01(1.4f, 1.5f, s);
             float road = (1.f - smooth01(5.f, 7.f, std::abs(x))) * smooth01(50.f, 56.f, z);
             float forest = smooth01(1.62f, 1.72f, s) * (1.f - road);
+            const glm::vec2 m = manchas(x, z);
+            town *= 1.f - m.x * m.y * (1.f - smooth01(1.3f, 1.4f, s));  // na grama, sem a dica de chão batido
             return glm::vec3(std::max(town, road), forest, 0.f);
         };
         terrainMesh(v, idx, -half, -half, 2 * half, res, H, &c.heights, &hint);  // (só as alturas da colisão, em 1,2 m)
@@ -337,7 +638,11 @@ void genFavela(Engine* e, Rng& r, glm::vec3& spawn, float& spawnYaw) {
                     // do cimentado e dos pisos (manchas verdes de longe)
                     if (l > 0) for (Vertex& x : v) x.pos.y -= l == 1 ? 0.18f : 0.4f;
                     // dentro da favela o chão é concreto (sem grama): vai no alfa da cor (o shader do terreno lê)
-                    for (Vertex& x : v) x.color.a = 1.f - (1.f - smooth01(1.36f, 1.46f, favelaEdge(x.pos.x, x.pos.z)));
+                    // (com manchas de terra e de grama; perto da borda, onde começa a rua, volta a ser chão batido)
+                    for (Vertex& x : v) {
+                        const float dentro = 1.f - smooth01(1.36f, 1.46f, favelaEdge(x.pos.x, x.pos.z));
+                        x.color.a = 1.f - dentro * (1.f - manchas(x.pos.x, x.pos.z).x);
+                    }
                     const uint32_t W = uint32_t(r2 + 1);
                     auto saia = [&](uint32_t a, uint32_t b) {  // vira para os dois lados (não importa de onde se olha)
                         const uint32_t base = uint32_t(v.size());
@@ -807,6 +1112,9 @@ void genFavela(Engine* e, Rng& r, glm::vec3& spawn, float& spawnYaw) {
             float h0 = H(0.f, z) + 0.04f, h1 = H(0.f, z + 1.f) + 0.04f;
             glm::vec2 uv[4] = {{0, z / 4.f}, {0, (z + 1) / 4.f}, {1.5f, (z + 1) / 4.f}, {1.5f, z / 4.f}};
             road.quad({-3.5f, h0, z}, {-3.5f, h1, z + 1.f}, {3.5f, h1, z + 1.f}, {3.5f, h0, z}, uv);
+            if (z >= 57.f && z < 91.f)  // meio-fio e calçada dos dois lados, até a rua de baixo
+                for (float sx : {-1.f, 1.f})
+                    calcadaPedaco(g, H, {3.5f * sx, z}, {3.5f * sx, z + 1.f}, {sx, 0.f}, {sx, 0.f}, 1.8f);
         }
         // postes de rua subindo a entrada (luz de verdade à noite)
         for (int k = 0; k < 3; ++k) {
@@ -888,6 +1196,21 @@ void genFavela(Engine* e, Rng& r, glm::vec3& spawn, float& spawnYaw) {
         g.place(glm::vec3(0.f), 0.f);
         MeshBuilder& road = g[Mat::Road];
         road.color = glm::vec4(1.f); road.uvTile = {0.f, 0.f};
+        // Calçada de um lado da rua, num pedaço (t0..t1) da beira k: meio-fio de concreto (15 cm acima do asfalto,
+        // 22 cm de largura) e a calçada atrás dele, larg metros para dentro do morro (dentro) ou para fora.
+        // Colisão: uma caixa inclinada por pedaço, com o topo na altura da calçada. Na boca da rua de entrada não tem.
+        auto calcada = [&](float t0, float t1, float k, float larg, bool dentro) {
+            auto normal = [&](float t) {  // perpendicular à beira, para o lado da calçada
+                glm::vec2 a = ringAt(t - 0.002f, k), b = ringAt(t + 0.002f, k), p = ringAt(t, k);
+                glm::vec2 nn = glm::normalize(glm::vec2(b.y - a.y, a.x - b.x));
+                if ((glm::dot(nn, -p) > 0.f) != dentro) nn = -nn;
+                return nn;
+            };
+            const glm::vec2 e0 = ringAt(t0, k), e1 = ringAt(t1, k);
+            const glm::vec2 meio = (e0 + e1) * 0.5f;
+            if (dentro && std::abs(meio.x) < 5.6f && meio.y > 0.f) return;  // boca da rua de entrada
+            calcadaPedaco(g, H, e0, e1, normal(t0), normal(t1), larg);
+        };
         const int seg = 240;
         float along = 0.f;
         for (int k = 0; k < seg; ++k) {
@@ -900,6 +1223,9 @@ void genFavela(Engine* e, Rng& r, glm::vec3& spawn, float& spawnYaw) {
             glm::vec3 nrm = glm::cross(p1 - p0, p3 - p0);
             if (nrm.y < 0.f) road.quad(p0, p3, p2, p1, uv); else road.quad(p0, p1, p2, p3, uv);
             along += L;
+            // meio-fio e calçada dos dois lados (antes o asfalto encostava direto no chão de terra, sem divisão)
+            calcada(t0, t1, 1.5f, 1.9f, true);
+            calcada(t0, t1, 1.62f, 1.4f, false);
             if (k % 12 == 6) {  // poste do lado de fora da rua
                 glm::vec2 o = ringAt(t0, 1.66f), in = ringAt(t0, 1.5f);
                 glm::vec2 dir = glm::normalize(in - o);
@@ -1031,6 +1357,8 @@ void favelaNavGraph(Engine* e, std::vector<glm::vec3>& nodes, std::vector<std::v
 }
 
 const std::vector<std::vector<glm::vec2>>& favelaRotas() { return favelaRoutes(); }
+const std::vector<CasaPorta>& favelaPortas() { return gPortas; }
+const std::vector<CasaEscadaZ>& favelaEscadasZ() { return gEscadasZ; }
 
 void registrarMapaFavela() {
     registerMap({"favela", genFavela, [](Engine* e, float x, float z) { return favelaHeight(x, z, e->mapSeed); }});
