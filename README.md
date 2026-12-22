@@ -179,13 +179,14 @@ Os mesmos textos estão em `docs/regras_firebase.json`.
   serviço → Gerar nova chave privada). Sem ela os **presentes** ficam desligados (o jogo avisa); o chat funciona.
 - `MODERADORES` (opcional): IDs de 9 dígitos de quem modera o chat global, separados por vírgula. No chat:
   `/calar ID minutos`, `/liberar ID`, `/apagar número`.
-- `PAINEL_CHAVE`: a chave do projeto no painel de métricas (painel → Apps conectados → a chave `pnl_…`). Sem ela as
-  métricas ficam desligadas e o jogo segue normal. O app e o site mandam os eventos para `POST /api/painel` e o
-  servidor envia ao painel em lotes (`servidor/painel.js`); a chave nunca vai para o app nem para o repositório.
+- `PAINEL_CHAVE`: a chave `pk_…` do Favela Strike no **Painel Admin** (painel → Conexões → Favela Strike →
+  Trocar chave; ela só aparece uma vez). Sem ela as métricas ficam desligadas e o jogo segue normal. O app e o site
+  mandam os eventos para `POST /api/painel` e o servidor envia ao painel em lotes a cada 2 s (`servidor/painel.js`,
+  função `ingest` do Supabase do painel); a chave nunca vai para o app nem para o repositório.
   Teste: `node servidor/teste_painel.js` (sobe um painel falso e confere os eventos, sem mandar nada de verdade).
-  Eventos: `instalar`, `abrir`, `ping`, `saiu`, `cadastro`/`login` (com o método), `partida`, `erro`, `feedback`
-  (Configurações → Conta → Mandar bug ou sugestão) vindos do jogo; `servidor` (a cada minuto), `servidor_parou`,
-  `entrou`, `presente` e `transacao` (compra em reais conferida pela loja) saem do próprio servidor.
+  O que aparece no painel: **Usuários** (cadastro, login e cada vez que alguém com conta abre o jogo), **Finanças**
+  (compra em reais conferida pela loja), **Suporte** (Configurações → Conta → Mandar bug ou sugestão) e **Logs**
+  (erros, aparelho novo, servidor ligou/desligou). Partidas, níveis e compras com moedas ficam só no jogo.
 
 ## Testes no PC (sem celular)
 
