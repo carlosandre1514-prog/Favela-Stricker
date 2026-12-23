@@ -393,7 +393,9 @@ function telaRoupa(time, pronto, modo = 0) {
     for (const b of $$('[data-lado]', t)) b.classList.toggle('sel', Number(b.dataset.lado) === lado);
     $('#r-palco', t).innerHTML = `<img src="retratos/${sel.key}.png" alt="${esc(sel.nome)}">
       <div class="roupa-nome"><span class="lado-tag">${lado ? 'BANDIDOS' : 'POLÍCIA'}</span><span class="bebas">${esc(sel.nome)}</span></div>`;
-    $('#r-grade', t).innerHTML = minhas.map((r) => {
+    const grade = $('#r-grade', t);  // até 6 roupas numa linha só (em duas linhas a foto fica pela metade)
+    grade.style.gridTemplateColumns = `repeat(${Math.max(5, Math.min(6, minhas.length))}, minmax(0, 1fr))`;
+    grade.innerHTML = minhas.map((r) => {
       const tem = conta.temRoupa(r);
       return `<button class="roupa-item ${r === sel ? 'sel' : ''} ${tem ? '' : 'travado'}" data-k="${r.key}">
         <img src="retratos/${r.key}.png" alt=""><span class="n">${esc(r.nome)}</span>

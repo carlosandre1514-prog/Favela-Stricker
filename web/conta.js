@@ -17,10 +17,14 @@ const ROUPAS = [
   { key: 'bope', nome: 'BOPE', time: 0, i: 0, preco: 0, raridade: 'comum' },
   { key: 'guardiao', nome: 'Guardião Celestial', time: 0, i: 1, preco: 0, raridade: 'comum' },
   { key: 'samurai', nome: 'Samurai Carmesim', time: 0, i: 2, preco: 0, raridade: 'comum' },
+  { key: 'kitsune', nome: 'Kitsune', time: 0, i: 3, preco: 0, raridade: 'comum' },
+  { key: 'poseidon', nome: 'Poseidon', time: 0, i: 4, preco: 0, raridade: 'comum' },
   { key: 'rei_sombrio', nome: 'Rei Sombrio', time: 1, i: 0, preco: 0, raridade: 'comum' },
   { key: 'cria', nome: 'Cria da Quebrada', time: 1, i: 1, preco: 0, raridade: 'comum' },
   { key: 'lobo', nome: 'Lobo da Madrugada', time: 1, i: 2, preco: 0, raridade: 'comum' },
   { key: 'anubis', nome: 'Anúbis', time: 1, i: 3, preco: 0, raridade: 'comum' },
+  { key: 'oni', nome: 'Oni', time: 1, i: 4, preco: 0, raridade: 'comum' },
+  { key: 'farao', nome: 'Faraó Amaldiçoado', time: 1, i: 5, preco: 0, raridade: 'comum' },
 ];
 
 // Armas (compradas na partida com o $ dos abates). Os números são os do motor (Partida.cpp kGuns).
@@ -52,7 +56,7 @@ const armaInicial = (time) => {
 const GIRO = {"ak47_cosmica":{"altura":160,"largura":331,"quadros":24},"ak47_deserto":{"altura":132,"largura":400,"quadros":24},"ak47_dourada":{"altura":132,"largura":400,"quadros":24},"ak47_dragao":{"altura":132,"largura":400,"quadros":24},"ak47_dragao_azul":{"altura":132,"largura":400,"quadros":24},"m4a1_dragao_raio":{"altura":150,"largura":400,"quadros":24},"m4a1_mitica":{"altura":153,"largura":400,"quadros":24},"m4a1_neon":{"altura":143,"largura":400,"quadros":24},"m4a1_urbana":{"altura":143,"largura":400,"quadros":24},"smg_mecha_zero":{"altura":160,"largura":354,"quadros":24}};
 // Personagem da tela inicial (tools/recortar_lobby.py escreve esta linha: lobby/p_<roupa>.webp, os ângulos lado a lado):
 // quadros, altura e a largura do quadro de cada roupa (todas na mesma escala, centradas no eixo do giro)
-const LOBBY = {"quadros":24,"altura":768,"largura":{"anubis":344,"bope":411,"cria":317,"guardiao":466,"lobo":324,"rei_sombrio":426,"samurai":319}};
+const LOBBY = {"quadros":24,"altura":768,"largura":{"anubis":344,"bope":413,"cria":319,"farao":324,"guardiao":467,"kitsune":667,"lobo":326,"oni":299,"poseidon":440,"rei_sombrio":427,"samurai":319}};
 
 const PACOTES = [
   { moedas: 100, bonus: 0, preco: 'R$ 4,99' },

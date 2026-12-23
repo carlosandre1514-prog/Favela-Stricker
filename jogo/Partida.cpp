@@ -22,16 +22,19 @@ bool sameHandle(Scene::Handle a, Scene::Handle b) { return a.index == b.index &&
 // ================= Polícia x Bandidos (partida de times) =================
 // Roupas da partida: os personagens da Meshy (shaders/kit/personagens/meshy, tools/preparar_personagem.py), com o
 // esqueleto e as animações do jogo (tools/modelo_do_rig.py + preparar_personagem_rig.py --mao-bloco). Polícia: BOPE,
-// Guardião Celestial e Samurai Carmesim; bandidos: Rei Sombrio, Cria da Quebrada, Lobo da Madrugada e Anúbis. Os olhos
-// do samurai, do lobo e do Anúbis brilham no escuro (<nome>_emi.jpg, tools/brilho_personagem.py). Todas gratuitas. Uma
-// roupa nova entra no fim da lista do lado (o celular de outra pessoa com versão mais velha, que não conhece o número,
-// mostra a última que ele tem).
+// Guardião Celestial, Samurai Carmesim, Kitsune e Poseidon; bandidos: Rei Sombrio, Cria da Quebrada, Lobo da Madrugada,
+// Anúbis, Oni e Faraó Amaldiçoado. Do Kitsune em diante as mãos têm dedos (--mao-dedos: fecham no cabo da arma), as
+// emendas que o Meshy faz entre partes do corpo são cortadas (--emendas) e as caudas da Kitsune vão presas ao quadril
+// (--caudas). Os olhos que brilham no escuro vão em <nome>_emi.jpg (tools/brilho_personagem.py).
+// Todas gratuitas. Uma roupa nova entra no fim da lista do lado (o celular de outra pessoa com versão mais velha, que
+// não conhece o número, mostra a última que ele tem).
 struct SkinDef { const char* name; int price; const char* modelo; };
-const SkinDef kSkins[2][4] = {{{"BOPE", 0, "bope"}, {"Guardião Celestial", 0, "guardiao"}, {"Samurai Carmesim", 0, "samurai"}, {nullptr, 0, nullptr}},
+const SkinDef kSkins[2][6] = {{{"BOPE", 0, "bope"}, {"Guardião Celestial", 0, "guardiao"}, {"Samurai Carmesim", 0, "samurai"},
+                               {"Kitsune", 0, "kitsune"}, {"Poseidon", 0, "poseidon"}},
                               {{"Rei Sombrio", 0, "rei_sombrio"}, {"Cria da Quebrada", 0, "cria"}, {"Lobo da Madrugada", 0, "lobo"},
-                               {"Anúbis", 0, "anubis"}}};
+                               {"Anúbis", 0, "anubis"}, {"Oni", 0, "oni"}, {"Faraó Amaldiçoado", 0, "farao"}}};
 // quantas roupas cada lado tem
-const int kSkinCount[2] = {3, 4};
+const int kSkinCount[2] = {5, 6};
 int clampSkin(int team, int skin) { return std::clamp(skin, 0, kSkinCount[std::clamp(team, 0, 1)] - 1); }
 
 // Aparência de um lutador: o modelo da roupa do lado, na altura do esqueleto dos modelos

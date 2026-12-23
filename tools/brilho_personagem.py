@@ -8,12 +8,15 @@ caixa diz onde procurar. Cada triângulo da malha com o centro dentro da caixa �
 fora desses pedaços da pintura nada brilha.
 
 Uso: python3 tools/brilho_personagem.py <nome.bin> <pintura.jpg> <saida_emi.jpg> [--caixa x0 y0 z0 x1 y1 z1]
-                                        [--matiz h0 h1] [--valor v] [--cor r g b] [--tam 512] [--forca 1.35]
+                                        [--matiz h0 h1] [--valor v] [--saturacao s] [--cor r g b] [--tam 512]
+                                        [--forca 1.35]
   <nome.bin>   o personagem (FSP3, shaders/kit/personagens/meshy): pés no chão, frente para +Z, em metros
   <pintura>    a textura grande (<nome>_hd.jpg: o mesmo UV da normal)
   --caixa      onde procurar, em metros (padrão: o corpo todo)
   --matiz      faixa de matiz em graus (padrão 335 18: vermelho; passa do 360 para o 0)
   --valor      claridade mínima do pixel (0 a 1, padrão 0.30): o olho amarelo aceso (0.85) e não o dourado em volta
+  --saturacao  quão viva a cor precisa ser (0 a 1, padrão 0.55): olho claro, quase branco no meio (o azul do Poseidon,
+               o amarelo do Oni), pede menos
   --tam        lado da imagem de saída (padrão 512: o brilho é suave, não precisa de mais)
   --forca      quanto o brilho clareia a cor do próprio pixel (padrão 1.35)
   --cor        uma cor só para o brilho (0 a 255), no lugar da cor do pixel: olho pintado de rosa claro acende vermelho
@@ -80,6 +83,7 @@ def main():
     forca = opc('--forca', 1, [1.35])[0]
     cor_fixa = opc('--cor', 3, None)
     vmin = opc('--valor', 1, [0.30])[0]
+    smin = opc('--saturacao', 1, [0.55])[0]
     im = Image.open(arq_tex).convert('RGB')
     larg, alt = im.size
     regiao, n = pedacos_da_caixa(v, tri, caixa, larg, alt)
@@ -89,7 +93,7 @@ def main():
     hsv = np.asarray(im.convert('HSV')).astype(np.float32)
     h, s, val = hsv[..., 0] * 360 / 255, hsv[..., 1] / 255, hsv[..., 2] / 255
     cor = ((h >= h0) | (h <= h1)) if h0 > h1 else ((h >= h0) & (h <= h1))
-    acende = cor & (s > 0.55) & (val > vmin) & regiao
+    acende = cor & (s > smin) & (val > vmin) & regiao
     rot, k = ndimage.label(acende)  # sem pontinhos soltos (ruído da pintura)
     if k:
         tam_pedaco = ndimage.sum(acende, rot, range(1, k + 1))

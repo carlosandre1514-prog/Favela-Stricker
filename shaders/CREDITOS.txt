@@ -40,7 +40,7 @@ Fontes das pichações e grafites (shaders/materials/fontes)
 Sons (app/src/main/assets/sons)
   Sintetizados por tools/gerar_sons.py (tiros de cada arma, recarga, impacto, golpes, chuva e trovão): sem gravações de terceiros.
 
-Personagens (kit/personagens/meshy: BOPE, Guardião Celestial, Samurai Carmesim, Rei Sombrio, Cria da Quebrada, Lobo da Madrugada e Anúbis) e as armas com modelo próprio (AK-47 Energia Cósmica,
+Personagens (kit/personagens/meshy: BOPE, Guardião Celestial, Samurai Carmesim, Kitsune, Poseidon, Rei Sombrio, Cria da Quebrada, Lobo da Madrugada, Anúbis, Oni e Faraó Amaldiçoado) e as armas com modelo próprio (AK-47 Energia Cósmica,
 M4A1 Dragão Relâmpago, M4A1 Mítica): modelos feitos pelo dono do projeto na Meshy. Personagens convertidos por
-tools/converter_meshy.cpp e tools/preparar_personagem.py (esqueleto e animações do jogo); armas com a geometria
+tools/converter_meshy.cpp, tools/preparar_personagem.py e tools/preparar_personagem_rig.py (esqueleto e animações do jogo); armas com a geometria
 original (todos os triângulos).

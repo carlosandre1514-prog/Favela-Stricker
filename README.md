@@ -65,13 +65,17 @@ camada da arma por roupa). Se a arma ficar pequena na mão, o tamanho dela é o 
 Mecha Zero, com coronha longa, usa 0,92). Como compilar está no começo do arquivo.
 
 Personagem novo (vindo do rig da Meshy, em pose A): `tools/modelo_do_rig.py` monta o GLB a partir do modelo com
-esqueleto, `tools/preparar_personagem_rig.py ... --mao-bloco` (mãos de bloco, sem dedos) passa para o esqueleto do
-jogo, `tools/simplificar_personagem.cpp` faz as versões `_medio`, `_leve`, `_minimo` e `_longe`, e depois a entrada em
+esqueleto, `tools/preparar_personagem_rig.py` passa para o esqueleto do jogo (`--mao-bloco`: mãos de bloco, sem
+dedos; `--mao-dedos`: mãos com dedos que fecham no cabo da arma, do Kitsune em diante; `--emendas`: corta as emendas
+que o Meshy faz entre partes que se mexem separadas; `--caudas`: corta as caudas do corpo e prende no quadril;
+`--suavizar`: espalha as transições de peso de capa e saia, que esticavam ao agachar e pular),
+`tools/simplificar_personagem.cpp` faz as versões `_medio`, `_leve`, `_minimo` e `_longe` (com `--mao-dedos`, a partir
+do `<nome>_lod.bin`, que tem as mãos em caixas retas), e depois a entrada em
 `kSkins` (`jogo/Partida.cpp`, no fim da lista do lado) e em `ROUPAS` (`web/conta.js`), o retrato (`SO_RETRATOS_BLOCO` +
 `tools/recortar_previas.py`) e as tiras do lobby (`SO_LOBBY` + `tools/recortar_lobby.py`). O que brilha no escuro (os
 olhos) vai em `<nome>_emi.jpg`, ao lado da pintura: `tools/brilho_personagem.py` acende só a cor escolhida dentro de uma
-caixa do corpo (o rosto). Personagem com orelhas ou chapéu altos (o Anúbis) usa `--ombro 1.26` no preparar, para o
-corpo ficar do tamanho dos outros.
+caixa do corpo (o rosto; `--saturacao` mais baixa para olho claro, quase branco no meio). Personagem com orelhas ou
+chapéu altos (o Anúbis) usa `--ombro 1.26` no preparar, para o corpo ficar do tamanho dos outros.
 
 ## Se o jogo fechar sozinho
 

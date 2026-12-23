@@ -125,6 +125,22 @@ int main(int argc, char** argv) {
         novo.resize(n);
         idx.swap(novo);
         std::printf("cabeça com prioridade: %zu de %zu vértices · peso do UV %.1f\n", travados, nv, pesoUV);
+        // textura muito picada (muitas caudas ou mechas, cada vértice repetido em duas ilhas de UV): as costuras travam
+        // o colapso e o simplificador para longe do alvo. Segunda passada que pode atravessar as costuras (a textura
+        // escorrega um pouco nelas: só acontece nas versões de longe, que pedem poucos triângulos)
+        if (idx.size() > alvo + alvo / 20) {
+            const size_t antes_p = idx.size();
+            std::vector<uint32_t> novo2(idx.size());
+            float erro2 = 0.f;
+            const size_t n2 = meshopt_simplifyWithAttributes(novo2.data(), idx.data(), idx.size(), &v[0].p[0], nv, sizeof(Reg), attr.data(),
+                                                             sizeof(float) * kAttr, pesos, kAttr, trava.data(), alvo, 1.f,
+                                                             meshopt_SimplifyRegularizeLight | meshopt_SimplifyPermissive, &erro2);
+            novo2.resize(n2);
+            idx.swap(novo2);
+            erro = std::max(erro, erro2);
+            std::printf("costuras da textura travavam em %zu triângulos: segunda passada atravessando as costuras -> %zu\n",
+                        antes_p / 3, idx.size() / 3);
+        }
     }
 
     // 3) ordem dos triângulos para o cache de vértices e dos vértices para a leitura (só os usados ficam)
