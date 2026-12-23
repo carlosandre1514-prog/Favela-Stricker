@@ -61,6 +61,14 @@ jobs:
         run: SO_JANELA=1 ./build/favela_testes shaders saida
       - name: Resolução dinâmica (baixa com quadros lentos, volta com folga)
         run: SO_RESOLUCAO=1 ./build/favela_testes shaders saida
+      - name: Poste aceso perto de quem está longe na tela (noite, gráfico Leve)
+        run: SO_POSTE=1 NIVEL=0 ./build/favela_testes shaders saida
+      - name: Sons (passos no chão certo, tiro e recarga de cada arma)
+        run: SO_SONS=1 ./build/favela_testes shaders saida
+      - name: Caixa de munição e kit médico (modelos 3D)
+        run: SO_ITENS=1 NIVEL=0 ./build/favela_testes shaders saida
+      - name: Kit médico (cura, atirar guarda o kit, robô usa sozinho)
+        run: SO_KIT=1 NIVEL=0 ./build/favela_testes shaders saida
       - name: Memória no nível Leve (o mesmo mapa do APK)
         run: |
           echo 0 > shaders/qualidade.txt

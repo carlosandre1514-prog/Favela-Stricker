@@ -50,6 +50,10 @@ const GunDef kGuns[] = {  // só as armas realistas (modelos do kit)
 };
 constexpr int kGunCount = int(sizeof(kGuns) / sizeof(kGuns[0]));
 constexpr float kTamMechaZero = 0.92f;
+// kit médico: até 3 com cada um, cura 70 no fim do uso (kKitDur, no motor), custa $400 na loja da base; quem cai
+// com kit tem 40% de chance de derrubar um (online, de outra pessoa: 25%)
+constexpr int kKitsMax = 3, kKitPreco = 400, kKitId = 201;
+constexpr float kKitCura = 70.f;
 const char* kTeamName[2] = {"Polícia", "Bandidos"};
 const char* kTeamIcon[2] = {"🚓", "🔫"};
 
@@ -253,20 +257,26 @@ glm::vec3 chestOf(Engine* e, Fighter& f, float k = 0.7f) {
 int playerFighter(Engine* e);  // (mais abaixo, fora do namespace anônimo)
 namespace {
 
-// Caixa de munição no chão: toda a munição de quem caiu (em pentes); some em 40 s; o jogador pega passando por cima
-void dropAmmo(Engine* e, glm::vec3 p, int pentes) {
+// Caixa de munição no chão (lata militar 3D, tools/gerar_itens.py): toda a munição de quem caiu (em pentes); some em
+// 40 s; o jogador pega passando por cima. O kit médico cai do lado (tipo 1)
+void dropItem(Engine* e, glm::vec3 p, int tipo, int pentes) {
     TeamMatch& M = matchOf(e);
-    json spec = {{"tipo", "forma"}, {"forma", "cubo"}, {"fisica", false}, {"paleta", "ouro"}, {"escala", {0.34f, 0.2f, 0.24f}},
-                 {"pos", {p.x, p.y + 0.25f, p.z}}, {"nome", "Munição"}};
-    Scene::Handle selected = e->selected;
-    int id = createFromSpecJson(e, spec.dump(), nullptr);
-    e->selected = selected;
     TeamMatch::Drop d;
-    if (GameObject* g = objectById(e, id)) { d.h = Scene::handleOf(*g); e->game.spawned.push_back(d.h); }
+    d.h = spawnItem(e, tipo == 1 ? "kit:itens/kit_medico_base" : "kit:itens/caixa_municao", tipo == 1 ? "Kit médico" : "Munição",
+                    p + glm::vec3(0.f, 0.25f, 0.f));
+    GameObject* g = e->scene.get(d.h);
+    if (!g) return;
+    e->game.spawned.push_back(d.h);
+    if (tipo == 1) {  // a tampa fechada em cima (a origem dela é a dobradiça, na borda de trás)
+        g->transform.setScale(glm::vec3(1.2f));
+        spawnItem(e, "kit:itens/kit_medico_tampa", "Tampa", glm::vec3(0.f, 0.075f, -0.085f), e->scene.get(d.h));
+    }
     d.pos = p;
     d.pentes = std::max(1, pentes);
+    d.tipo = tipo;
     M.drops.push_back(d);
 }
+void dropAmmo(Engine* e, glm::vec3 p, int pentes) { dropItem(e, p, 0, pentes); }
 
 // Pega a munição de quem caiu: os pentes vão primeiro para a arma na mão e o que sobrar para a outra (cada uma até
 // o triplo da reserva normal)
@@ -287,7 +297,7 @@ void pickAmmo(Engine* e, Fighter& f, int pentes) {
         res = std::min(res + usa * g.mag, g.reserve * 3);
         resto -= usa;
     }
-    playSound(e, "recarga", e->scene.get(f.root) ? e->scene.get(f.root)->transform.position : glm::vec3(0.f), 0.6f);
+    playSound(e, "pegar_municao", e->scene.get(f.root) ? e->scene.get(f.root)->transform.position : glm::vec3(0.f), 0.7f);
     e->game.message = "+ Munição";
 }
 
@@ -301,7 +311,15 @@ void updateDrops(Engine* e, float dt) {
         GameObject* g = e->scene.get(d.h);
         bool pega = pg && glm::length(glm::vec2(pg->transform.position.x - d.pos.x, pg->transform.position.z - d.pos.z)) < 1.3f &&
                     std::abs(pg->transform.position.y - d.pos.y) < 1.6f;
-        if (pega) pickAmmo(e, M.f[pf], d.pentes);
+        if (pega && d.tipo == 1) {  // kit médico: até 3 (com 3, fica no chão)
+            Fighter& f = M.f[pf];
+            if (f.kits >= kKitsMax) pega = false;
+            else {
+                ++f.kits;
+                playSound(e, "pegar_kit", pg->transform.position, 0.7f);
+                e->game.message = "+1 kit médico";
+            }
+        } else if (pega) pickAmmo(e, M.f[pf], d.pentes);
         if (pega || d.t > 40.f || !g) {
             if (g) deleteObject(e, d.h);
             M.drops.erase(M.drops.begin() + i);
@@ -332,6 +350,43 @@ void regenerate(Engine* e, float dt) {
     }
 }
 
+// Começa a usar o kit médico (a animação é do motor: usarKit). A recarga que estava acontecendo continua (as balas já
+// foram para o pente quando ela começou); a Doze para de pôr cartucho
+void comecarKit(Engine* e, Fighter& f, CharacterInfo& c) {
+    c.kitUso = 0.f;
+    c.cartucho = false;
+    c.aimHold = false;
+    if (!f.bot && !f.remote) { e->aimInput = false; e->game.message = "Usando kit médico…"; }
+    if (GameObject* g = e->scene.get(f.root)) playSound(e, "kit_abrir", g->transform.position, 0.7f);
+}
+
+// Kit médico em uso: conta o tempo; na metade a mão mexe no kit (som do injetor, que estala em kKitAplica) e no fim
+// cura 70. Cair, a partida acabar ou o lutador sumir cancela (sem curar). Os de outro celular só mostram (remoteUpdate)
+void updateKits(Engine* e, float dt) {
+    TeamMatch& M = matchOf(e);
+    GameState& G = e->game;
+    for (Fighter& f : M.f) {
+        if (f.remote) continue;
+        const int ci = charIndexOfRoot(e, f.root);
+        if (ci < 0) continue;
+        CharacterInfo& c = e->characters[ci];
+        if (c.kitUso < 0.f) continue;
+        if (f.dead || G.state != 0) { c.kitUso = -1.f; continue; }
+        GameObject* g = e->scene.get(f.root);
+        const glm::vec3 p = g ? g->transform.position : glm::vec3(0.f);
+        const float antes = c.kitUso;
+        c.kitUso += dt;
+        if (antes < 0.48f && c.kitUso >= 0.48f) playSound(e, "kit_curar", p, 0.7f);  // (o clique do injetor vem 0,92 s depois)
+        if (c.kitUso < kKitDur) continue;
+        c.kitUso = -1.f;
+        f.kits = std::max(0, f.kits - 1);
+        if (!f.bot) {
+            G.playerHp = std::min(G.playerMax, G.playerHp + kKitCura);
+            G.message = "+70 de vida";
+        } else f.hp = std::min(100.f, f.hp + kKitCura);
+    }
+}
+
 // skin da arma que o lutador está usando agora ("" = sem skin): a minha, a de outra pessoa da sala; robô não tem
 std::string skinNaMao(const TeamMatch& M, const Fighter& f) {
     const std::map<std::string, std::string>* skins = f.remote ? &f.gunSkins : !f.bot ? &M.gunSkins : nullptr;
@@ -355,6 +410,10 @@ void killFighter(Engine* e, int vi, int ai) {
         if (GameObject* g = e->scene.get(v.root)) {
             const GunDef& gv = gunOf(v.remote && !v.netWeapon.empty() ? v.netWeapon : v.weapon);
             dropAmmo(e, g->transform.position, (gv.mag + gv.reserve + gv.mag - 1) / std::max(1, gv.mag));
+            if (v.remote ? e->fxRng.chance(0.25f) : v.kits > 0 && e->fxRng.chance(0.4f)) {
+                const float a = e->fxRng.range(0.f, 6.2831853f);
+                dropItem(e, g->transform.position + glm::vec3(std::cos(a), 0.f, std::sin(a)) * 0.75f, 1, 0);
+            }
         }
     std::string msg;
     {
@@ -448,6 +507,8 @@ void reviveAt(Engine* e, Fighter& f, glm::vec3 p, const char* aviso) {
     c.dying = false; c.ammo = c.magSize; c.reloadTimer = 0.f;
     if (c.anim && c.clipMap[CC_Idle] >= 0) { c.anim->setClip(c.clipMap[CC_Idle]); c.anim->loop = true; c.anim->speed = 1.f; }
     f.dead = false; f.hp = 100.f; f.path.clear(); f.target = -1;
+    f.kits = std::max(f.kits, 1);  // renasce com pelo menos 1 kit médico
+    c.kitUso = -1.f;
     if (!f.bot) {
         e->game.playerHp = e->game.playerMax; e->game.message = aviso;
         int was = f.slot;
@@ -708,6 +769,7 @@ void brUpdate(Engine* e, float dt) {
     for (auto& f : M.f) f.shotAgo += dt;
     M.lastDamage += dt;
     updateDrops(e, dt);
+    updateKits(e, dt);
     if (G.state == 0) regenerate(e, dt);
     const bool aquecendo = M.aquecimento > 0.f;
     if (aquecendo && G.state == 0 && (M.aquecimento -= dt) <= 0.f) { fimAquecimento(e); return; }
@@ -932,6 +994,11 @@ void botUpdate(Engine* e, int fi, float dt) {
         }
         f.target = best;
     }
+    // kit médico: ferido, sem inimigo à vista e sem levar tiro há 1,5 s, usa o kit (anda devagar); se aparece alguém,
+    // guarda o kit e troca tiro
+    if (c.kitUso < 0.f && f.kits > 0 && f.hp < 45.f && f.target < 0 && f.hurtAgo > 1.5f && e->game.state == 0 && !c.dying)
+        comecarKit(e, f, c);
+    else if (c.kitUso >= 0.f && f.target >= 0) c.kitUso = -1.f;
     glm::vec3 move(0.f), face(0.f);
     float speed = 5.f;
     bool jump = false;
@@ -1218,10 +1285,21 @@ void remoteUpdate(Engine* e, Fighter& f, float dt) {
         if (f.weapon != f.primary && f.weapon != f.secondary) (f.weapon == "tt33" ? f.secondary : f.primary) = f.weapon;  // comprou outra
         equipGun(e, f);
     }
-    if (f.netReload) c.reloadTimer = std::max(c.reloadTimer, 0.2f);
-    else c.reloadTimer = std::max(0.f, c.reloadTimer - dt);
+    if (f.netReload) {
+        if (c.reloadTimer <= 0.f) playSound(e, somRecarga(c), next, 0.7f);  // começou a recarregar: dá para ouvir
+        c.reloadTimer = std::max(c.reloadTimer, 0.2f);
+    } else c.reloadTimer = std::max(0.f, c.reloadTimer - dt);
+    if (f.netKit) {  // usando o kit médico: a animação corre aqui (a cura é no celular da pessoa)
+        if (c.kitUso < 0.f) { c.kitUso = 0.f; playSound(e, "kit_abrir", next, 0.7f); }
+        else {
+            const float antes = c.kitUso;
+            c.kitUso = std::min(c.kitUso + dt, kKitDur - 0.02f);
+            if (antes < 0.48f && c.kitUso >= 0.48f) playSound(e, "kit_curar", next, 0.7f);
+        }
+    } else c.kitUso = -1.f;
     c.airborne = f.netAir;
     animateCharacter(c, g->transform.rotation, v, !f.netAir, f.netAir);
+    passos(e, c, next, v, !f.netAir, dt);
     if (f.netShots > c.shots) {
         f.shotAgo = 0.f;  // atirou: aparece no minimapa dos adversários
         int n = std::min(3, f.netShots - c.shots);
@@ -1305,6 +1383,7 @@ void teamUpdate(Engine* e, float dt) {
     for (auto& f : M.f) f.shotAgo += dt;
     M.lastDamage += dt;
     updateDrops(e, dt);
+    updateKits(e, dt);
     if (G.state == 0) regenerate(e, dt);
     if (M.aquecimento > 0.f && G.state == 0 && (M.aquecimento -= dt) <= 0.f) fimAquecimento(e);
     for (size_t i = 0; i < M.f.size(); ++i) {
@@ -1501,6 +1580,8 @@ std::string shopJson(Engine* e) {
         }
         items.push_back({{"id", 200}, {"arma", "granada"}, {"nome", "Granada"}, {"preco", 300}, {"tem", false}, {"usando", false},
                          {"qtd", f.grenades}, {"max", 2}});
+        items.push_back({{"id", kKitId}, {"arma", "kit"}, {"nome", "Kit médico"}, {"preco", kKitPreco}, {"tem", false}, {"usando", false},
+                         {"qtd", f.kits}, {"max", kKitsMax}});
     } else {
         for (int k = 0; k < kSkinCount[sh.team]; ++k)
             items.push_back({{"id", 100 + k}, {"nome", kSkins[sh.team][k].name}, {"preco", kSkins[sh.team][k].price},
@@ -1523,6 +1604,14 @@ std::string shopBuy(Engine* e, int item) {
         f.money -= 300;
         ++f.grenades;
         return "Comprou: Granada  (💰 $" + std::to_string(f.money) + ")";
+    }
+    if (item == kKitId) {  // kit médico: $400, até 3
+        if (sh.kind != 0) return "Item inválido";
+        if (f.kits >= kKitsMax) return "Você já tem " + std::to_string(kKitsMax) + " kits médicos";
+        if (f.money < kKitPreco) return "Dinheiro insuficiente: faltam $" + std::to_string(kKitPreco - f.money);
+        f.money -= kKitPreco;
+        ++f.kits;
+        return "Comprou: Kit médico  (💰 $" + std::to_string(f.money) + ")";
     }
     bool isSkin = item >= 100;
     int price;
@@ -1609,6 +1698,7 @@ bool teamSwapWeapon(Engine* e) {
     if (f.secondary.empty() || f.primary == f.secondary) return false;
     int ci = charIndexOfRoot(e, f.root);
     if (ci < 0) return false;
+    e->characters[ci].kitUso = -1.f;  // trocar de arma guarda o kit médico
     f.mag[f.slot] = e->characters[ci].ammo;
     f.reserve[f.slot] = e->characters[ci].reserve;
     f.slot = 1 - f.slot;
@@ -1622,6 +1712,7 @@ bool teamThrowGrenade(Engine* e) {
     int pf = playerFighter(e);
     if (!M.active || pf < 0 || M.f[pf].dead || e->game.state != 0 || M.f[pf].grenades <= 0) return false;
     Fighter& f = M.f[pf];
+    if (const int ci = charIndexOfRoot(e, f.root); ci >= 0) e->characters[ci].kitUso = -1.f;  // jogar granada guarda o kit
     glm::vec3 view = glm::normalize(e->camera.rotation * glm::vec3(0, 0, -1));
     glm::vec3 from = e->camera.position + view * 0.45f - glm::vec3(0, 0.1f, 0);
     if (GameObject* g = e->scene.get(f.root); g && !e->firstPerson) from = g->transform.position + glm::vec3(0, 1.5f, 0) + view * 0.5f;
@@ -1629,13 +1720,11 @@ bool teamThrowGrenade(Engine* e) {
     glm::vec3 hit; GameObject* obj = nullptr;
     if (GameObject* g = e->scene.get(f.root))
         if (e->physics.raycast(g->transform.position + glm::vec3(0, 1.4f, 0), from, hit, obj) && rootOf(e, obj) != g) from = hit - view * 0.15f;
-    json spec = {{"tipo", "modelo"}, {"arquivo", "kit:armas/granada"},  // granada 3D (Meshy, shaders/kit/armas/granada.glb)
-                 {"pos", {from.x, from.y, from.z}}, {"nome", "Granada"}};
-    Scene::Handle selected = e->selected;
-    int id = createFromSpecJson(e, spec.dump(), nullptr);
-    e->selected = selected;
+    // granada 3D (Meshy, shaders/kit/armas/granada.glb): o modelo é lido uma vez (antes cada granada lia o arquivo de
+    // novo e a memória crescia a cada uma)
     TeamMatch::Nade n;
-    if (GameObject* g = objectById(e, id)) { n.h = Scene::handleOf(*g); e->game.spawned.push_back(n.h); }
+    n.h = spawnItem(e, "kit:armas/granada", "Granada", from);
+    if (e->scene.get(n.h)) e->game.spawned.push_back(n.h);
     n.pos = from;
     n.vel = view * 15.f + glm::vec3(0, 3.5f, 0);
     n.owner = pf;
@@ -1644,6 +1733,24 @@ bool teamThrowGrenade(Engine* e) {
     if (M.online)
         M.netOut.push_back(json{{"t", "granada"}, {"de", f.netId}, {"p", {n.pos.x, n.pos.y, n.pos.z}}, {"v", {n.vel.x, n.vel.y, n.vel.z}}}.dump());
     e->lastError.clear();
+    return true;
+}
+
+// Kit médico do jogador: começa (2,8 s andando devagar; atirar, trocar de arma ou jogar granada guarda); tocar de novo
+// guarda. Sem kit ou com a vida cheia, só avisa
+bool teamUseKit(Engine* e) {
+    TeamMatch& M = matchOf(e);
+    const int pf = playerFighter(e);
+    if (!M.active || pf < 0 || M.f[pf].dead || e->game.state != 0) return false;
+    Fighter& f = M.f[pf];
+    const int ci = charIndexOfRoot(e, f.root);
+    if (ci < 0) return false;
+    CharacterInfo& c = e->characters[ci];
+    if (c.kitUso >= 0.f) { c.kitUso = -1.f; e->game.message = "Kit guardado"; return true; }
+    if (f.kits <= 0) { e->game.message = "Sem kit médico: compre na loja da base ($ 400)"; return false; }
+    if (e->game.playerHp >= e->game.playerMax - 0.5f) { e->game.message = "Vida cheia"; return false; }
+    if (c.vaultT >= 0.f || c.dying) return false;
+    comecarKit(e, f, c);
     return true;
 }
 
@@ -1675,6 +1782,7 @@ std::string hudJson(Engine* e) {
         j["morto"] = f.dead;
         j["renasce"] = f.dead ? (f.fora ? -1 : std::max(0, int(std::ceil((M.modo == 1 ? 10.f : 5.f) - f.deadTime)))) : 0;
         j["granadas"] = f.grenades;
+        j["kits"] = f.kits;
         j["dinheiro"] = f.money;
         j["slot"] = f.slot;
         json slots = json::array();
@@ -1689,6 +1797,7 @@ std::string hudJson(Engine* e) {
         if (ci >= 0) {
             const CharacterInfo& c = e->characters[ci];
             j["recarregando"] = c.reloadTimer > 0.f;
+            j["kit"] = c.kitUso >= 0.f ? std::round(c.kitUso / kKitDur * 100.f) / 100.f : -1.f;  // 0..1 usando; -1 não
             j["mirando"] = c.adsW > 0.5f;
             j["luneta"] = c.scope;
             j["zoom"] = e->scopeZoom;
@@ -1801,7 +1910,8 @@ std::string netCollect(Engine* e) {
         if (g->rigidBody && g->rigidBody->body) { btVector3 lv = g->rigidBody->body->getLinearVelocity(); vel = {lv.x(), lv.y(), lv.z()}; }
         out[f.netId] = {{"p", {r2(p.x), r2(p.y), r2(p.z)}}, {"y", r2(std::atan2(fw.x, fw.z))}, {"pi", r2(c.viewPitch)},
                         {"c", c.crouch}, {"a", c.aimHold || c.aimTimer > 0.f}, {"w", f.weapon}, {"v", !f.dead}, {"n", c.shots},
-                        {"j", c.airborne}, {"r", c.reloadTimer > 0.f}, {"f", f.fora}, {"vel", {r2(vel.x), r2(vel.y), r2(vel.z)}}};
+                        {"j", c.airborne}, {"r", c.reloadTimer > 0.f}, {"f", f.fora}, {"k", c.kitUso >= 0.f},
+                        {"vel", {r2(vel.x), r2(vel.y), r2(vel.z)}}};
     }
     return out.dump();
 }
@@ -1826,6 +1936,7 @@ void netApply(Engine* e, const std::string& states) {
         f.netWeapon = st.value("w", f.netWeapon);
         f.netAir = st.value("j", false);
         f.netReload = st.value("r", false);
+        f.netKit = st.value("k", false);
         f.netFora = f.netFora || st.value("f", false);  // fora é para sempre
         if (auto v = st.find("vel"); v != st.end() && v->is_array() && v->size() == 3)
             f.netVel = {(*v)[0].get<float>(), (*v)[1].get<float>(), (*v)[2].get<float>()};
@@ -1888,12 +1999,8 @@ void netEvent(Engine* e, const std::string& evJson) {
         };
         TeamMatch::Nade n;
         n.pos = vec("p"); n.vel = vec("v"); n.owner = oi; n.visual = true;
-        json spec = {{"tipo", "modelo"}, {"arquivo", "kit:armas/granada"},  // granada 3D (Meshy, shaders/kit/armas/granada.glb)
-                     {"pos", {n.pos.x, n.pos.y, n.pos.z}}, {"nome", "Granada"}};
-        Scene::Handle selected = e->selected;
-        int id = createFromSpecJson(e, spec.dump(), nullptr);
-        e->selected = selected;
-        if (GameObject* g = objectById(e, id)) { n.h = Scene::handleOf(*g); e->game.spawned.push_back(n.h); }
+        n.h = spawnItem(e, "kit:armas/granada", "Granada", n.pos);  // (modelo lido uma vez)
+        if (e->scene.get(n.h)) e->game.spawned.push_back(n.h);
         M.nades.push_back(n);
         e->lastError.clear();
     } else if (t == "saiu") {  // a pessoa saiu da sala: o corpo some

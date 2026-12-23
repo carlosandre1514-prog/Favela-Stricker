@@ -295,6 +295,13 @@ input[type=range]::-moz-range-thumb { width: 18px; height: 18px; border-radius: 
 .tiro.esq { border-width: 2px; border-color: rgba(255, 255, 255, 0.6); background: rgba(220, 38, 38, 0.7); }
 .contador { position: absolute; right: -4px; top: -4px; min-width: 20px; height: 20px; border-radius: 10px; background: var(--ouro); color: #111827;
   font-size: 11px; font-weight: 800; display: flex; align-items: center; justify-content: center; }
+/* kit médico: borda vermelha; usando, o anel verde enche (2,8 s); sem kit, apagado */
+.redondo.kit { border-color: rgba(248, 113, 113, 0.85); }
+.redondo.kit .contador { background: #F87171; color: #fff; }
+.redondo .anel { position: absolute; left: -4px; top: -4px; width: calc(100% + 8px); height: calc(100% + 8px); transform: rotate(-90deg); pointer-events: none; }
+.redondo .anel circle { fill: none; stroke: #4ADE80; stroke-width: 3; stroke-linecap: round; stroke-dasharray: 138.2; stroke-dashoffset: 138.2; }
+.redondo.kit.usando { border-color: rgba(74, 222, 128, 0.5); background: rgba(22, 101, 52, 0.55); }
+.redondo.kit.vazio { opacity: 0.45; }
 #armas { display: flex; gap: 6px; align-items: flex-end; }
 .slot { width: 110px; height: 58px; border-radius: 12px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px;
   background: var(--escuro); border: 2px solid rgba(255, 255, 255, 0.25); opacity: 0.75; }

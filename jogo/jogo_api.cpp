@@ -31,6 +31,7 @@ const char* jogo_aparencia_roupa(int time, int roupa) { return texto(eng::teamSk
 const char* jogo_hud(Engine* e) { return texto(e ? eng::hudJson(e) : "{}"); }
 int jogo_trocar_arma(Engine* e) { return e && eng::teamSwapWeapon(e) ? 1 : 0; }
 int jogo_granada(Engine* e) { return e && eng::teamThrowGrenade(e) ? 1 : 0; }
+int jogo_kit(Engine* e) { return e && eng::teamUseKit(e) ? 1 : 0; }
 const char* jogo_loja(Engine* e) { return texto(e ? eng::shopJson(e) : ""); }
 const char* jogo_loja_comprar(Engine* e, int item) { return texto(e ? eng::shopBuy(e, item) : ""); }
 void jogo_loja_fechar(Engine* e) { if (e) eng::shopClose(e); }

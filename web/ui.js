@@ -63,7 +63,7 @@ const confirmar = (titulo, mensagem, sim = 'Sim', nao = 'Cancelar') =>
 
 // ---------------- ícones (os mesmos traços do modelo das telas) ----------------
 const ICONE = {
-  voltar: '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#F3F4F6" stroke-width="2.5"><path d="M15 5l-7 7 7 7"/></svg>',
+  voltar: '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#F3F4F6" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M15 5l-7 7 7 7"/></svg>',
   fechar: '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#F3F4F6" stroke-width="2.5"><path d="M6 6l12 12M18 6L6 18"/></svg>',
   play: '<svg width="22" height="22" viewBox="0 0 24 24" fill="#111827"><path d="M7 4v16l13-8z"/></svg>',
   skins: '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#F3F4F6" stroke-width="2"><path d="M3 10l9-6 9 6-9 6z"/><path d="M3 15l9 6 9-6"/></svg>',
@@ -84,8 +84,17 @@ const ICONE = {
   cima: '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#ffffff" stroke-width="2.5"><path d="M5 15l7-7 7 7"/></svg>',
   baixo: '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#ffffff" stroke-width="2.5"><path d="M5 9l7 7 7-7"/></svg>',
   granada: '<svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="#FCD34D" stroke-width="2"><circle cx="11" cy="14" r="6"/><path d="M9 8V6h4v2M13 6l3-2 2 2"/></svg>',
+  kit: '<svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="#F87171" stroke-width="2" stroke-linejoin="round"><rect x="3" y="7" width="18" height="13" rx="2.5"/><path d="M9 7V5h6v2"/><path d="M12 10.5v6M9 13.5h6" stroke="#F9FAFB"/></svg>',
   recarregar: '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#ffffff" stroke-width="2.2"><path d="M20 12a8 8 0 1 1-2.3-5.6"/><path d="M20 4v5h-5"/></svg>',
   microfone: '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#ffffff" stroke-width="2.2"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg>',
   altofalante: '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#ffffff" stroke-width="2.2"><path d="M4 9h4l5-4v14l-5-4H4z"/><path d="M16 9a4 4 0 0 1 0 6M18.5 6.5a8 8 0 0 1 0 11"/></svg>',
   mudo: '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#ffffff" stroke-width="2.2"><path d="M4 9h4l5-4v14l-5-4H4z"/><path d="M17 9l5 6M22 9l-5 6"/></svg>',
+  // tela inicial (menu do lado esquerdo e os botões de cima)
+  chat: '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#F3F4F6" stroke-width="2"><path d="M4 5h16v11H9l-5 4z" stroke-linejoin="round"/><path d="M8 10h8M8 13h5"/></svg>',
+  loja: '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 12V4h8l10 10-8 8z" stroke-linejoin="round"/><circle cx="7.5" cy="8.5" r="1.6" fill="currentColor"/></svg>',
+  mira: '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="7.5"/><circle cx="12" cy="12" r="2" fill="currentColor"/><path d="M12 1.5v5M12 17.5v5M1.5 12h5M17.5 12h5"/></svg>',
+  pilha: '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><ellipse cx="12" cy="6" rx="7" ry="3"/><path d="M5 6v4c0 1.7 3.1 3 7 3s7-1.3 7-3V6"/><path d="M5 10v4c0 1.7 3.1 3 7 3s7-1.3 7-3v-4"/><path d="M5 14v4c0 1.7 3.1 3 7 3s7-1.3 7-3v-4"/></svg>',
+  historico: '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3.5 12a8.5 8.5 0 1 0 2.5-6"/><path d="M3 3.5V8h4.5"/><path d="M12 7.5V12l3 2"/></svg>',
+  seta: '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3"><path d="M9 5l7 7-7 7"/></svg>',
+  raio: '<svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="M13 2L4 14h6l-1 8 9-12h-6z"/></svg>',
 };

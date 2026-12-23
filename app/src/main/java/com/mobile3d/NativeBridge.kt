@@ -31,6 +31,7 @@ object NativeBridge {
     @JvmStatic external fun nativePlayerReload()
     @JvmStatic external fun nativePlayerSwap(): Boolean
     @JvmStatic external fun nativePlayerGrenade(): Boolean
+    @JvmStatic external fun nativePlayerKit(): Boolean
     @JvmStatic external fun nativeInteract(): Boolean
 
     // a partida (jogo): escolhas, HUD, loja e online

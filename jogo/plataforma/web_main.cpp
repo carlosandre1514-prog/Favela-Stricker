@@ -83,6 +83,7 @@ EMSCRIPTEN_KEEPALIVE void web_mirar(int on) { if (g) engine_player_aim(g, on); }
 EMSCRIPTEN_KEEPALIVE int web_zoom(int d) { return g ? engine_scope_zoom(g, d) : 0; }
 EMSCRIPTEN_KEEPALIVE int web_trocar_arma() { return g ? jogo_trocar_arma(g) : 0; }
 EMSCRIPTEN_KEEPALIVE int web_granada() { return g ? jogo_granada(g) : 0; }
+EMSCRIPTEN_KEEPALIVE int web_kit() { return g ? jogo_kit(g) : 0; }
 EMSCRIPTEN_KEEPALIVE void web_recarregar() { if (g) engine_player_reload(g); }
 EMSCRIPTEN_KEEPALIVE int web_interagir() { return g ? engine_interact(g) : 0; }
 // loja de armas da partida (aberta com web_interagir perto da barraca do time)

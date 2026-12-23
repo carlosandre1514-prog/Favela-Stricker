@@ -201,7 +201,9 @@ public:
         delete b;
     }
     // Raio que ignora um corpo (ex.: o próprio jogador)
-    bool raycastIgnoring(glm::vec3 from, glm::vec3 to, const btCollisionObject* ignore, glm::vec3& hit, GameObject*& obj, float& fraction) {
+    // terreno (opcional): se o que o raio pegou é o chão do mapa (heightfield) e não uma construção
+    bool raycastIgnoring(glm::vec3 from, glm::vec3 to, const btCollisionObject* ignore, glm::vec3& hit, GameObject*& obj, float& fraction,
+                         bool* terreno = nullptr) {
         struct Cb : btCollisionWorld::ClosestRayResultCallback {
             const btCollisionObject* ign;
             Cb(const btVector3& a, const btVector3& b, const btCollisionObject* i) : ClosestRayResultCallback(a, b), ign(i) {}
@@ -219,6 +221,8 @@ public:
         hit = {cb.m_hitPointWorld.x(), cb.m_hitPointWorld.y(), cb.m_hitPointWorld.z()};
         obj = static_cast<GameObject*>(cb.m_collisionObject->getUserPointer());
         fraction = cb.m_closestHitFraction;
+        if (terreno) *terreno = cb.m_collisionObject->getCollisionShape() &&
+                                cb.m_collisionObject->getCollisionShape()->getShapeType() == TERRAIN_SHAPE_PROXYTYPE;
         return true;
     }
 

@@ -27,6 +27,7 @@ struct Fighter {
     // jogador: arma principal e secundária (troca rápida), balas de cada uma e granadas
     std::string primary, secondary;
     int slot = 0, mag[2] = {0, 0}, reserve[2] = {0, 0}, grenades = 2;
+    int kits = 1;                  // kits médicos (até 3): usar leva 2,8 s e cura 70 (robô também usa)
     // robô
     std::vector<int> path;
     size_t pathPos = 0;
@@ -41,6 +42,7 @@ struct Fighter {
     glm::vec3 netPos{0.f};
     float netYaw = 0.f, netPitch = 0.f;
     bool netHas = false, netAlive = true, netCrouch = false, netAim = false, netAir = false, netReload = false;
+    bool netKit = false;           // está usando o kit médico (os outros veem a animação)
     glm::vec3 netVel{0.f};         // velocidade (prevê a posição entre um pacote e outro)
     float netAge = 0.f;
     // Ressurgência online: "fora" vem do celular da própria pessoa (cada celular decidia sozinho, e com o atraso da
@@ -92,8 +94,9 @@ struct TeamMatch {
     struct Feed { std::string killer, victim, weapon, skin; int kt = 0, vt = 0; bool you = false; float age = 0.f; };
     std::vector<Feed> feed;                    // últimos abates (quadro do HUD)
     float lastDamage = 0.f;                    // tempo desde o último dano no jogador
-    // munição que o inimigo abatido derruba (offline): caixinha girando no chão; passando por cima, pega
-    struct Drop { Scene::Handle h; glm::vec3 pos{0.f}; float t = 0.f; int pentes = 1; };  // pentes: a munição toda de quem caiu
+    // o que o inimigo abatido derruba: a caixa de munição (toda a munição dele, em pentes) e às vezes o kit médico;
+    // flutua girando no chão e, passando por cima, pega
+    struct Drop { Scene::Handle h; glm::vec3 pos{0.f}; float t = 0.f; int pentes = 1; int tipo = 0; };  // tipo: 0 munição, 1 kit
     std::vector<Drop> drops;
     int playerShots = -1;                      // tiros do jogador (para saber se está trocando tiro)
     float playerShotAgo = 99.f;
@@ -137,6 +140,7 @@ void gunSkinFinish(const std::string& gun, const std::string& skin, float& metal
 std::string gunModelFile(Engine* e, const std::string& gun, const std::string& skin, bool alta = false);
 float gunScale(const std::string& gun, const std::string& skin = "");  // tamanho da arma (Sub 9mm 0,66; skins com modelo podem mudar)
 bool teamThrowGrenade(Engine* e);   // joga granada para onde a câmera olha
+bool teamUseKit(Engine* e);         // usa o kit médico (tocar de novo guarda); false: sem kit ou vida cheia
 std::string hudJson(Engine* e);     // estado da partida para o HUD do jogo (JSON)
 // Online (antes do Play): sala com jogadores [{"id","nome","time","skin","arma"}]; "" sai do modo online
 void netRoster(Engine* e, bool host, const std::string& localId, const std::string& rosterJson);

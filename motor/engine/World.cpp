@@ -253,6 +253,7 @@ void clearWorld(Engine* e) {
     e->hasBounds = false;
     e->water = {};
     e->mapLamps.clear();
+    e->superficie = nullptr;
 }
 
 // Monta o mapa cadastrado `kind` (índice do cadastro) com a semente `seed`

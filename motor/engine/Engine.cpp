@@ -573,6 +573,22 @@ static Scene::Handle spawnParts(Engine* e, const std::vector<ProtoPart>& parts, 
     return rootH;
 }
 
+Scene::Handle spawnItem(Engine* e, const char* arquivo, const char* nome, glm::vec3 pos, GameObject* parent) {
+    auto it = e->weaponParts.find(arquivo);
+    if (it == e->weaponParts.end()) {  // lido uma vez (a lista é limpa junto com a cena)
+        std::vector<ProtoPart> parts; AABB b{};
+        if (!modelParts(e, arquivo, nullptr, parts, b)) parts.clear();
+        for (ProtoPart& pp : parts) pp.lodFar = 1e30f;
+        it = e->weaponParts.emplace(arquivo, std::make_pair(parts, b)).first;
+        e->lastError.clear();
+    }
+    if (it->second.first.empty()) return {};
+    Scene::Handle h = spawnParts(e, it->second.first, glm::mat4(1.f), nome, pos, parent);
+    if (GameObject* g = e->scene.get(h))
+        Scene::forEachInSubtree(*g, [](GameObject& o) { if (o.meshRenderer) o.meshRenderer->castShadows = false; o.noCut = true; });
+    return h;
+}
+
 // Acessórios táticos (Low.fbx: trilho, mira red dot, coronha e empunhadura frontal), encaixados pela caixa da arma.
 // wb: caixa da arma no espaço dela (mão na origem, cano +Z).
 static void addAccessories(Engine* e, GameObject& weapon, uint32_t acc, const AABB& wb, bool procedural) {
@@ -763,6 +779,7 @@ int createWeapon(Engine* e, int kind, int ch, const WeaponLook& look) {
             c.scope = f.find("m4colt") != std::string::npos;  // modelos com luneta
             c.shotSound = f.find("ak47") != std::string::npos ? "tiro_ak47"
                         : f.find("ak74") != std::string::npos ? "tiro_ak74"
+                        : f.find("smg") != std::string::npos ? "tiro_smg"  // Sub 9mm: o "pá" curto dela (antes tocava o da M4)
                         : f.find("m4") != std::string::npos ? "tiro_m4" : byKind[std::clamp(kind, 0, WK_Count - 1)];
         }
         // onde a mão esquerda segura: guarda-mão (ou a empunhadura frontal, se tiver)
@@ -1045,8 +1062,10 @@ static void encolherMaos(Engine* e) {
 }
 
 static void segurarArmas(Engine* e, float dt);
+static void usarKit(Engine* e);
 void updateSupportHands(Engine* e, float dt) {
     segurarArmas(e, dt);
+    usarKit(e);
     encolherMaos(e);
 }
 
@@ -1077,7 +1096,7 @@ static void segurarArmas(Engine* e, float dt) {
         // soltavam e os braços balançavam atravessando a arma) e a esquerda vai ao pente e volta
         const bool correndo = c.clipMap[CC_Rifle + AP_Run] >= 0 && a->clipIndex == c.clipMap[CC_Rifle + AP_Run];
         const bool recarregaCorrendo = c.reloadTimer > 0.f && correndo && !pistol;
-        bool want = armed && !c.dying && (c.reloadTimer <= 0.f || recarregaCorrendo || c.cartucho);
+        bool want = armed && !c.dying && c.kitUso < 0.f && (c.reloadTimer <= 0.f || recarregaCorrendo || c.cartucho);
         c.supportW = want ? std::min(1.f, c.supportW + dt * 6.f) : std::max(0.f, c.supportW - dt * 6.f);
         // mirando com arma longa: a arma sobe até o olho (bochecha na coronha, coronha no ombro)
         // primeira pessoa: atirar sem mirar só aponta a arma (no ombro); mirar leva a alça de mira ao olho
@@ -1277,6 +1296,183 @@ static void segurarArmas(Engine* e, float dt) {
     }
 }
 
+// ---------------- kit médico ----------------
+// Usar o kit (c.kitUso: segundos desde que começou; kKitDur no total). A arma some; a maleta sai do lado do quadril para
+// a frente da barriga (inclinada para quem segura), a mão direita abre a tampa, tira o injetor de adrenalina, aplica na
+// frente do ombro esquerdo, devolve e fecha; a esquerda segura a maleta por baixo o tempo todo. Primeira pessoa: a
+// maleta fica num ponto fixo em relação ao olho (como a arma). Medidas da maleta: tools/gerar_itens.py.
+static void usarKit(Engine* e) {
+    static constexpr float kL = 0.26f, kW = 0.17f, kH = 0.075f, kT = 0.035f;
+    std::vector<Scene::Handle> apagar;
+    for (CharacterInfo& c : e->characters) {
+        Animator* a = c.anim;
+        const bool usando = c.kitUso >= 0.f && !c.dying && a && a->skeleton;
+        // a arma some com o kit na mão e volta no fim (confere todo quadro: a luneta da primeira pessoa também mexe nela)
+        if (GameObject* w = e->scene.get(c.weapon)) {
+            if (usando && w->active) Scene::forEachInSubtree(*w, [](GameObject& o) { o.active = false; });
+            else if (!usando && c.kitArma && !w->active) Scene::forEachInSubtree(*w, [](GameObject& o) { o.active = true; });
+        }
+        c.kitArma = usando;
+        auto some = [&](Scene::Handle& h) {
+            if (e->scene.get(h)) {
+                apagar.push_back(h);
+                c.gear.erase(std::remove_if(c.gear.begin(), c.gear.end(), [&](Scene::Handle g) { return g.index == h.index && g.gen == h.gen; }), c.gear.end());
+            }
+            h = {};
+        };
+        const float t = c.kitUso;
+        // o injetor fica deitado no encaixe da bandeja; a mão pega em 0,98 s e devolve (usado) em 2,18 s
+        const bool comInjetor = usando && t > 0.98f && t < 2.18f;
+        if (!usando) { some(c.kitBase); some(c.kitTampa); some(c.kitInjetor); continue; }
+        // cria o que falta primeiro (criar objeto pode mudar a lista da cena: os ponteiros vêm depois)
+        auto cria = [&](Scene::Handle& h, const char* arq, const char* nome) {
+            if (e->scene.get(h)) return;
+            h = spawnItem(e, arq, nome, glm::vec3(0.f, -1000.f, 0.f));
+            if (e->scene.get(h)) c.gear.push_back(h);  // apagar o personagem apaga o kit junto
+        };
+        cria(c.kitBase, "kit:itens/kit_medico_base", "Kit médico");
+        cria(c.kitTampa, "kit:itens/kit_medico_tampa", "Tampa do kit");
+        cria(c.kitInjetor, "kit:itens/kit_injetor", "Injetor");
+        GameObject* base = e->scene.get(c.kitBase);
+        GameObject* tampa = e->scene.get(c.kitTampa);
+        GameObject* inj = e->scene.get(c.kitInjetor);
+        if (!base || !tampa) continue;
+        int up = -1, fo = -1, ha = -1, rup = -1, rfo = -1, rha = -1;
+        if (const Retarget* rt = a->retarget) {
+            up = rt->targetOf[CJ_LUpper]; fo = rt->targetOf[CJ_LFore]; ha = rt->targetOf[CJ_LHand];
+            rup = rt->targetOf[CJ_RUpper]; rfo = rt->targetOf[CJ_RFore]; rha = rt->targetOf[CJ_RHand];
+        } else if (a->skeleton->jointCount == CJ_Total) {
+            up = CJ_LUpper; fo = CJ_LFore; ha = CJ_LHand; rup = CJ_RUpper; rfo = CJ_RFore; rha = CJ_RHand;
+        }
+        const bool bracos = up >= 0 && fo >= 0 && ha >= 0 && rup >= 0 && rfo >= 0 && rha >= 0;
+        const glm::mat4 space = a->space ? a->space->world() : glm::mat4(1.f);
+        const glm::mat4 toSkel = glm::inverse(space);
+        auto world = [&](int j) { return glm::vec3(space * a->global[j][3]); };
+        GameObject* body = e->scene.get(c.root);
+        const glm::vec3 upW(0.f, 1.f, 0.f);
+        const glm::quat rq = body ? body->transform.rotation : glm::quat(1.f, 0.f, 0.f, 0.f);
+        const glm::vec3 fwd = rq * glm::vec3(0.f, 0.f, 1.f), left = rq * glm::vec3(1.f, 0.f, 0.f);
+        const glm::vec3 pe = body ? body->transform.position : glm::vec3(space[3]);
+        const float scale = c.height / 1.75f;
+        const bool fpView = c.firstPerson && e->fpEyeValid;
+        const float tam = 1.f;
+        // onde fica a maleta (meio do fundo) e os eixos dela: X para a direita de quem segura, Y para cima (inclinada
+        // para quem olha), Z para quem segura (a frente da maleta: alça e fechos). Os bonecos têm ombros largos e braços
+        // curtos (uns 40 cm): a maleta fica perto do peito, um pouco para a direita (a mão direita é a que trabalha)
+        glm::vec3 centro, fora, Y, Zref;
+        // primeira pessoa: tudo em relação à câmera (para onde se olha de verdade; o corpo pode estar virando)
+        glm::vec3 view = e->editorCam.forward();
+        if (std::abs(view.y) > 0.999f) view = fwd;
+        const glm::vec3 sideW = glm::normalize(glm::cross(view, upW));  // direita da tela
+        const glm::vec3 viewUp = glm::cross(sideW, view);
+        if (fpView) {
+            // primeira pessoa: os ombros vão para um ponto fixo em relação ao olho (como com a arma; o braço de cima
+            // não aparece) e a maleta fica embaixo do meio da tela, com a tampa aparecendo
+            if (bracos) {
+                const Skeleton& S = *a->skeleton;
+                for (int lado = 0; lado < 2; ++lado) {
+                    const int j = lado ? up : rup;
+                    const glm::vec3 alvoO = e->fpEye + (-viewUp * 0.27f + sideW * (lado ? -0.17f : 0.17f) + view * 0.12f) * scale;
+                    const glm::vec3 delta = glm::vec3(toSkel * glm::vec4(alvoO, 1.f)) - glm::vec3(a->global[j][3]);
+                    bool in[kMaxJoints] = {};
+                    for (int q = 0; q < S.jointCount; ++q) {
+                        const int i = S.order[q];
+                        in[i] = i == j || (S.parent[i] >= 0 && in[S.parent[i]]);
+                        if (!in[i]) continue;
+                        a->global[i][3] += glm::vec4(delta, 0.f);
+                        a->palette[i] = a->global[i] * S.inverseBind[i];
+                    }
+                }
+            }
+            centro = e->fpEye + (view * 0.44f - viewUp * 0.185f) * scale;  // (longe o bastante: o antebraço não tapa a tela)
+            fora = centro - (viewUp * 0.3f - sideW * 0.1f) * scale;  // vem de baixo, do lado direito da tela
+            Y = glm::normalize(viewUp * 0.72f - view * 0.69f);
+            Zref = -view;
+        } else {
+            const glm::vec3 ombros = bracos ? 0.5f * (world(up) + world(rup)) : pe + upW * (c.height * 0.72f);
+            centro = ombros + (fwd * 0.25f - upW * 0.25f - left * 0.05f) * scale;
+            fora = pe + (upW * 0.95f - left * 0.24f) * scale;  // do lado direito do quadril
+            Y = glm::normalize(upW * 0.9f - fwd * 0.42f);
+            Zref = -fwd;
+        }
+        centro = glm::mix(fora, centro, glm::smoothstep(0.f, 0.35f, t) * (1.f - glm::smoothstep(2.55f, kKitDur, t)));
+        const glm::vec3 Z = glm::normalize(Zref - Y * glm::dot(Zref, Y)), X = glm::cross(Y, Z);
+        const glm::quat qb = glm::normalize(glm::quat_cast(glm::mat3(X, Y, Z)));
+        // a tampa abre 108° na dobradiça (borda de trás, longe de quem segura): a mão levanta a borda da frente até uns
+        // 35° e a tampa vai sozinha até o fim (a mão não sobe junto: na primeira pessoa o braço tapava a tela)
+        const float abre = glm::smoothstep(0.40f, 0.66f, t) * (1.f - glm::smoothstep(2.25f, 2.55f, t));
+        const glm::quat qt = glm::normalize(qb * glm::angleAxis(-glm::radians(108.f) * abre, glm::vec3(1.f, 0.f, 0.f)));
+        const glm::vec3 dobradica = centro + qb * (glm::vec3(0.f, kH, -kW * 0.5f) * tam);
+        auto naBase = [&](glm::vec3 l) { return centro + qb * (l * tam); };
+        auto naTampa = [&](glm::vec3 l) { return dobradica + qt * (l * tam); };
+        auto colocar = [&](GameObject* g, glm::vec3 p, glm::quat q, float sc) {
+            g->transform.position = p; g->transform.rotation = q; g->transform.scale = glm::vec3(sc);
+            g->transform.markDirty();
+            if (!g->transform.parent) g->transform.updateWorld(glm::mat4(1.f), false);
+        };
+        colocar(base, centro, qb, tam);
+        colocar(tampa, dobradica, qt, tam);
+        constexpr float kInj = 0.85f;  // (12 cm: cabe deitado no encaixe da bandeja)
+        const glm::quat qDeitado = glm::normalize(qb * glm::angleAxis(glm::radians(90.f), glm::vec3(0.f, 1.f, 0.f)));  // agulha para a direita
+        const glm::vec3 noEncaixe = naBase({0.0635f, kH + 0.0115f * kInj + 0.002f, 0.0425f});
+        if (inj && (!comInjetor || !bracos)) colocar(inj, noEncaixe, qDeitado, kInj * tam);
+        if (!bracos) continue;
+        const float s = scale * (fpView ? 0.6f : kMao3P);  // tamanho da mão (desenhada menor: 0,6 na primeira pessoa, veja applyFirstPerson)
+        auto skP = [&](glm::vec3 p) { return glm::vec3(toSkel * glm::vec4(p, 1.f)); };
+        auto skD = [&](glm::vec3 d) { return glm::normalize(glm::vec3(toSkel * glm::vec4(d, 0.f))); };
+        // mão esquerda: por baixo da metade esquerda da maleta, palma para cima, dedos para a direita
+        {
+            const glm::vec3 dedos = glm::normalize(X * 0.85f - Z * 0.35f);
+            const glm::vec3 palma = naBase(glm::vec3(-kL * 0.2f, 0.f, 0.01f));
+            twoBoneIK(*a, up, fo, ha, skP(palma - dedos * (0.07f * s) - Y * (0.022f * s)), skD(fpView ? -viewUp - sideW * 0.8f : -upW + left * 0.5f));
+            poseHand(*a, ha, true, skD(dedos), skD(-Z), skD(-Z), -0.3f, 1.f);
+        }
+        // mão direita: segura do lado, abre a tampa, pega o injetor, aplica, devolve, fecha e segura de novo
+        struct Alvo { glm::vec3 pulso, dedos, polegar, eixo; float curl; };
+        auto alvo = [&](glm::vec3 palma, glm::vec3 dedos, glm::vec3 polegar, glm::vec3 eixo, float curl, glm::vec3 sai) {
+            dedos = glm::normalize(dedos);
+            return Alvo{palma - dedos * (0.07f * s) + sai * (0.02f * s), dedos, glm::normalize(polegar), glm::normalize(eixo), curl};
+        };
+        const Alvo lado = alvo(naBase({kL * 0.5f, kH * 0.5f, 0.f}), -Z, Y, Y, -0.5f, X);                     // palma na lateral
+        const glm::quat qtMao = glm::normalize(qb * glm::angleAxis(-glm::radians(108.f) * std::min(abre, 0.32f), glm::vec3(1.f, 0.f, 0.f)));
+        const glm::vec3 tY = qtMao * glm::vec3(0.f, 1.f, 0.f), tZ = qtMao * glm::vec3(0.f, 0.f, 1.f);
+        const glm::vec3 bordaT = dobradica + qtMao * (glm::vec3(kL * 0.15f, kT, kW - 0.03f) * tam);
+        const Alvo naT = alvo(bordaT, -tZ, glm::cross(tY, -tZ), X, -0.3f, tY);                                  // em cima da tampa
+        const Alvo dentro = alvo(naBase({0.07f, kH + 0.03f, 0.03f}), -Y * 0.8f - Z * 0.3f, -X, X, -0.9f, Y);  // pega o injetor
+        // por fora da coxa direita (onde se aplica a caneta de adrenalina): punho fechado, dedos para baixo, polegar para
+        // fora, a agulha apontando para a coxa; aperta e segura um pouco
+        const float aperta = std::sin(glm::clamp((t - 1.42f) / 0.5f, 0.f, 1.f) * 3.14159265f);
+        // (primeira pessoa: a coxa fica fora da tela; a mão desce até a beirada de baixo, à direita, e espeta para baixo)
+        const glm::vec3 agulhaFP = glm::normalize(-viewUp * 0.9f - view * 0.25f);
+        const glm::vec3 dedosFP = glm::normalize(view * 0.75f - sideW * 0.45f - agulhaFP * glm::dot(view * 0.75f - sideW * 0.45f, agulhaFP));
+        const Alvo braco = fpView
+            ? alvo(e->fpEye + (view * 0.40f - viewUp * (0.165f + 0.05f * aperta) + sideW * 0.19f) * scale, dedosFP, -agulhaFP, agulhaFP, -1.25f, glm::vec3(0.f))
+            : alvo(pe + (upW * 0.86f - left * (0.3f - 0.018f * aperta) + fwd * 0.05f) * scale, -upW, -left, left, -1.25f, glm::vec3(0.f));
+        struct Chave { float t; const Alvo* a; };
+        const Chave chaves[] = {{0.f, &lado}, {0.36f, &lado}, {0.46f, &naT}, {0.70f, &naT}, {0.92f, &dentro}, {1.02f, &dentro},
+                                {1.36f, &braco}, {1.98f, &braco}, {2.18f, &dentro}, {2.26f, &naT}, {2.55f, &naT}, {2.66f, &lado}, {99.f, &lado}};
+        size_t k = 0;
+        while (k + 2 < std::size(chaves) && t >= chaves[k + 1].t) ++k;
+        const float m = glm::smoothstep(chaves[k].t, chaves[k + 1].t, t);
+        const Alvo& A = *chaves[k].a;
+        const Alvo& B = *chaves[k + 1].a;
+        auto mixD = [&](glm::vec3 u, glm::vec3 v) { glm::vec3 r = glm::mix(u, v, m); return glm::length(r) > 1e-4f ? glm::normalize(r) : v; };
+        const Alvo R{glm::mix(A.pulso, B.pulso, m), mixD(A.dedos, B.dedos), mixD(A.polegar, B.polegar), mixD(A.eixo, B.eixo), glm::mix(A.curl, B.curl, m)};
+        twoBoneIK(*a, rup, rfo, rha, skP(R.pulso), skD(fpView ? -viewUp + sideW * 0.8f : -upW - left * 0.5f));
+        poseHand(*a, rha, false, skD(R.dedos), skD(R.polegar), skD(R.eixo), R.curl, 1.f);
+        if (inj && comInjetor) {  // o injetor no punho: atravessa a mão do lado do polegar para o do mindinho (agulha no eixo)
+            const glm::vec3 pulso = world(rha);
+            const glm::vec3 palmaN = glm::normalize(glm::cross(R.polegar, R.dedos));
+            const glm::vec3 zi = R.eixo, xi = glm::normalize(glm::cross(R.dedos, zi)), yi = glm::cross(zi, xi);
+            // (a mão segura mais perto da ponta: o resto do corpo laranja e a tampa preta aparecem do lado do polegar;
+            // na primeira pessoa a mão é desenhada menor e o injetor um pouco maior, para aparecer na tela)
+            const float ti = kInj * tam * (fpView ? 1.25f : 1.f);
+            colocar(inj, pulso + R.dedos * (0.06f * s) + palmaN * (0.022f * s) - zi * (0.022f * ti), glm::normalize(glm::quat_cast(glm::mat3(xi, yi, zi))), ti);
+        }
+    }
+    for (Scene::Handle h : apagar) deleteObject(e, h);
+}
+
 // ---------------- primeira pessoa ----------------
 static int headJointOf(const Animator& a) {
     if (const Retarget* rt = a.retarget) return rt->targetOf[CJ_Head];
@@ -1335,7 +1531,7 @@ void updateFirstPersonEye(Engine* e, float dt) {
 void applyFirstPerson(Engine* e) {
     // arma escondida enquanto se olha pela luneta (volta ao sair da mira)
     auto showWeapon = [&](CharacterInfo* c, bool on) {
-        if (!c) return;
+        if (!c || (on && c->kitUso >= 0.f)) return;  // (com o kit na mão a arma fica escondida: usarKit devolve no fim)
         if (GameObject* w = e->scene.get(c->weapon))
             if (w->active != on) Scene::forEachInSubtree(*w, [&](GameObject& o) { o.active = on; });
     };
@@ -1708,7 +1904,9 @@ bool interact(Engine* e) {
 void animateCharacter(CharacterInfo& c, const glm::quat& rot, glm::vec3 v, bool grounded, bool airborne) {
     if (c.anim && !c.dying) {
         float hs = std::sqrt(v.x * v.x + v.z * v.z);
-        int base = armedClipBase(c.weaponKind);
+        // kit médico na mão: o corpo parado/andando sem arma (ombros retos; a pose de fuzil gira o tronco e a mão direita
+        // não alcançava a maleta). Agachado continua agachado
+        int base = c.kitUso >= 0.f && !c.crouch ? -1 : armedClipBase(c.weaponKind);
         bool aiming = c.aimTimer > 0.f || c.aimHold;
         int clip = hs < 0.4f ? CC_Idle : hs < 4.f ? CC_Walk : CC_Run;
         if (base >= 0)
@@ -1767,6 +1965,7 @@ bool driveCharacter(Engine* e, CharacterInfo& c, glm::vec3 move, float speed, bo
     GameObject* go = e->scene.get(c.root);
     if (!go || !go->rigidBody || !go->rigidBody->body) return false;
     btRigidBody* b = go->rigidBody->body;
+    if (c.kitUso >= 0.f) speed = std::min(speed, 1.8f);  // usando o kit médico: anda devagar
     float mag = std::min(1.f, glm::length(move));
     if (mag > 1e-3f) move = glm::normalize(move);
     btVector3 vel = b->getLinearVelocity();
@@ -1819,7 +2018,45 @@ bool driveCharacter(Engine* e, CharacterInfo& c, glm::vec3 move, float speed, bo
     // no ar: logo depois de pular (o chão ainda está perto do pé) ou longe do chão; caindo de degrau pequeno não conta
     c.airborne = c.jumpHold > 0.f || (!grounded && (c.wasAir || std::abs(float(vel.y())) > 1.5f));
     animateCharacter(c, go->transform.rotation, glm::vec3(nv.x(), nv.y(), nv.z()), grounded, c.airborne);
+    passos(e, c, go->transform.position, glm::vec3(vel.x(), 0.f, vel.z()), grounded && !c.airborne, dt);  // (a velocidade de verdade)
     return grounded;
+}
+
+// Passos: a cada passada (pela distância andada no chão) o som do chão embaixo do pé: concreto (ruas, lajes, escadas,
+// dentro das casas), terra ou grama (o mapa diz onde: superficie). Correndo mais alto, andando normal, agachado bem
+// baixinho. Só perto da câmera: de longe ninguém ouve (e a fila de sons é curta). O de cada robô e jogador sai de onde
+// ele está (dá para ouvir alguém chegando por trás).
+void passos(Engine* e, CharacterInfo& c, glm::vec3 pe, glm::vec3 v, bool chao, float dt) {
+    const float hs = std::sqrt(v.x * v.x + v.z * v.z);
+    if (!chao || c.dying || hs < 0.7f) { c.passoDist = std::min(c.passoDist, 0.45f); return; }  // parado: o 1º passo sai logo
+    const bool correndo = hs > 4.2f;
+    const float passada = correndo ? 1.9f : c.crouch ? 0.62f : 0.95f;  // metros por passo (6,5 m/s correndo: ~3,4 passos/s)
+    c.passoDist += hs * dt;
+    if (c.passoDist < passada) return;
+    c.passoDist = std::fmod(c.passoDist, passada);
+    const glm::vec3 d = pe - e->camera.position;
+    if (glm::dot(d, d) > 34.f * 34.f) return;
+    int sup = 0;
+    if (e->superficie) {  // no chão do mapa (não numa laje, escada ou casa): o que o mapa tem ali
+        glm::vec3 hit; GameObject* obj = nullptr; float fr = 1.f; bool terreno = false;
+        GameObject* go = e->scene.get(c.root);
+        const btCollisionObject* eu = go && go->rigidBody ? go->rigidBody->body : nullptr;
+        if (e->physics.raycastIgnoring(pe + glm::vec3(0.f, 0.4f, 0.f), pe - glm::vec3(0.f, 0.7f, 0.f), eu, hit, obj, fr, &terreno) && terreno)
+            sup = std::clamp(e->superficie(pe.x, pe.z), 0, 2);
+    }
+    static const char* kNome[3][3] = {{"passo_concreto_1", "passo_concreto_2", "passo_concreto_3"},
+                                      {"passo_terra_1", "passo_terra_2", "passo_terra_3"},
+                                      {"passo_grama_1", "passo_grama_2", "passo_grama_3"}};
+    const float ganho = correndo ? 0.5f : c.crouch ? 0.1f : 0.3f;
+    playSound(e, kNome[sup][e->fxRng.irange(0, 2)], pe, ganho);
+}
+
+// Recarga: cada arma com a dela (o pente de aço da AK, o "clic" e a mola da M4, o pente pequeno da Sub)
+const char* somRecarga(const CharacterInfo& c) {
+    if (c.shotSound == "tiro_m4") return "recarga_m4";
+    if (c.shotSound == "tiro_ak47") return "recarga_ak47";
+    if (c.shotSound == "tiro_smg") return "recarga_smg";
+    return "recarga";
 }
 
 void playDeath(CharacterInfo& c) {
@@ -1939,6 +2176,10 @@ void updatePlayer(Engine* e, float dt) {
     btRigidBody* b = go->rigidBody->body;
     bool alive = e->game.state == 0 && !c.dying;  // derrota/vitória (ou abatido na partida de times): o jogador para
     if (e->game.state == 2 && !c.dying) playDeath(c);
+    // kit médico na mão: atirar guarda o kit (não cura) e a arma volta (o tiro sai no próximo quadro); recarregar e
+    // mirar esperam
+    if (c.kitUso >= 0.f && (e->fireRequest || !alive)) { c.kitUso = -1.f; e->fireRequest = false; }
+    if (c.kitUso >= 0.f) { e->reloadRequest = false; e->aimInput = false; }
 
     float yaw = e->editorCam.yaw;
     glm::vec3 fwd(-std::sin(yaw), 0.f, -std::cos(yaw)), right(std::cos(yaw), 0.f, -std::sin(yaw));
@@ -1983,7 +2224,7 @@ void updatePlayer(Engine* e, float dt) {
         const AnimationClip* rc = c.anim && c.clipMap[CC_Reload] >= 0 ? c.anim->clipAt(c.clipMap[CC_Reload]) : nullptr;
         c.reloadTimer = c.weaponKind == WK_Pistol ? 1.3f : rc ? rc->duration / 1.4f : 2.f;
         e->aimInput = false;  // recarregando sai da mira e não volta sozinho depois
-        playSound(e, "recarga", go->transform.position, 0.8f);
+        playSound(e, somRecarga(c), go->transform.position, 0.8f);
         if (c.anim && c.clipMap[CC_Reload] >= 0 && c.weaponKind != WK_Pistol) c.anim->setClip(c.clipMap[CC_Reload]);
     };
     if (c.gunDmg > 0.f) {
@@ -2015,7 +2256,7 @@ void updatePlayer(Engine* e, float dt) {
                 const AnimationClip* rc = c.anim && c.clipMap[CC_Reload] >= 0 ? c.anim->clipAt(c.clipMap[CC_Reload]) : nullptr;
                 c.reloadTimer = rc ? rc->duration / 1.4f : 2.f;
                 e->aimInput = false;
-                playSound(e, "recarga", go->transform.position, 0.8f);
+                playSound(e, somRecarga(c), go->transform.position, 0.8f);
                 if (c.anim && c.clipMap[CC_Reload] >= 0) c.anim->setClip(c.clipMap[CC_Reload]);
                 e->game.message = "Recarregando...";
             }
@@ -2648,11 +2889,48 @@ int gatherLights(Engine* e, PointLight* out, int max) {
     for (auto& f : e->flashes)
         if (f.life > 0.f) { FxLight l = f.light; l.intensity *= f.life / f.maxLife; push(l); }
     for (auto& b : e->bolts) if (b.life > 0.f) push({b.pts[b.n / 2], b.color, 20.f, 14.f});
-    // postes acesos à noite: só os mais perto da câmera (o shader tem poucas luzes)
+    // postes acesos à noite: os mais perto da câmera (o shader tem poucas luzes) e, antes deles, o poste de quem
+    // está longe e aparece na tela (robô ou jogador online): sem isso o poste dele ficava apagado (longe de você) e
+    // quem estava lá no escuro atirava sem dar para ver. Só os lutadores no campo de visão (a câmera); os de perto
+    // já ficam com os postes deles na lista dos mais perto.
+    const glm::vec3 corPoste(1.f, 0.78f, 0.5f);
+    const float luzPoste = 110.f * e->night, raioPoste = 20.f;
+    int pri[kMaxPointLights];
+    int nPri = 0;
     if (e->night > 0.05f && !e->mapLamps.empty()) {
+        if (e->playing) {
+            const int maxPri = std::max(1, max / 2);  // Leve 1, Padrão 2, Intermediária e Ultra 4 (o resto: perto de você)
+            const Frustum fr = e->camera.frustum();
+            const float alcance = std::min(e->camera.farZ, 160.f);
+            std::pair<float, glm::vec3> alvos[48];
+            int na = 0;
+            for (int ci = 0; ci < int(e->characters.size()) && na < 48; ++ci) {
+                const CharacterInfo& ch = e->characters[ci];
+                if (ci == e->player || ch.dying) continue;  // (você mesmo e quem já caiu, não)
+                const GameObject* g = e->scene.get(ch.root);
+                if (!g || !g->active) continue;
+                const glm::vec3 p = g->transform.worldPosition();
+                const float d2 = glm::dot(p - cam, p - cam);
+                if (d2 < 22.f * 22.f || d2 > alcance * alcance) continue;
+                if (!fr.intersects(AABB{p - glm::vec3(0.6f, 0.f, 0.6f), p + glm::vec3(0.6f, ch.height, 0.6f)})) continue;
+                alvos[na++] = {d2, p};
+            }
+            std::sort(alvos, alvos + na, [](const std::pair<float, glm::vec3>& x, const std::pair<float, glm::vec3>& y) { return x.first < y.first; });
+            for (int k = 0; k < na && nPri < maxPri; ++k) {
+                int best = -1;
+                float bd = 13.f * 13.f;  // o poste a até 13 m dele (a luz vai a 20 m; forte até uns 10)
+                for (int i = 0; i < int(e->mapLamps.size()); ++i) {
+                    const glm::vec3 d = e->mapLamps[i] - alvos[k].second;
+                    const float d2 = d.x * d.x + d.z * d.z + 0.25f * d.y * d.y;  // (o poste é alto: a altura conta menos)
+                    if (d2 < bd) { bd = d2; best = i; }
+                }
+                if (best >= 0 && std::find(pri, pri + nPri, best) == pri + nPri) pri[nPri++] = best;
+            }
+        }
         std::pair<float, int> near[24];
         int nn = 0;
         for (int i = 0; i < int(e->mapLamps.size()); ++i) {
+            if (std::find(pri, pri + nPri, i) != pri + nPri) continue;  // já entra na frente
             glm::vec3 d = e->mapLamps[i] - cam;
             float d2 = glm::dot(d, d);
             if (d2 > 90.f * 90.f) continue;
@@ -2663,10 +2941,13 @@ int gatherLights(Engine* e, PointLight* out, int max) {
                 if (d2 < near[worst].first) near[worst] = {d2, i};
             }
         }
-        for (int k = 0; k < nn; ++k) push({e->mapLamps[near[k].second], glm::vec3(1.f, 0.78f, 0.5f), 110.f * e->night, 20.f});
+        for (int k = 0; k < nn; ++k) push({e->mapLamps[near[k].second], corPoste, luzPoste, raioPoste});
     }
+    // com o poste de alguém longe na tela, uma luz a mais no Leve e no Padrão (senão ele tirava um poste seu)
+    const int total = std::min(kMaxPointLights, max + (nPri > 0 && max < 5 ? 1 : 0));
+    for (int k = 0; k < nPri && n < total; ++k) out[n++] = {e->mapLamps[pri[k]], raioPoste, corPoste, luzPoste};
     std::sort(c, c + nc, [](const Cand& a, const Cand& b) { return a.score < b.score; });
-    for (int i = 0; i < nc && n < max; ++i) out[n++] = {c[i].l.pos, c[i].l.radius, c[i].l.color, c[i].l.intensity};
+    for (int i = 0; i < nc && n < total; ++i) out[n++] = {c[i].l.pos, c[i].l.radius, c[i].l.color, c[i].l.intensity};
     return n;
 }
 

@@ -89,6 +89,7 @@ class PonteJogo(private val jogo: JogoActivity) {
     @JavascriptInterface fun zoom(d: Int) = gl { NativeBridge.nativeScopeZoom(d) }
     @JavascriptInterface fun trocar(): Boolean = glEspera(false) { NativeBridge.nativePlayerSwap() }
     @JavascriptInterface fun granada(): Boolean = glEspera(false) { NativeBridge.nativePlayerGrenade() }
+    @JavascriptInterface fun kit(): Boolean = glEspera(false) { NativeBridge.nativePlayerKit() }
     @JavascriptInterface fun recarregar() = gl { NativeBridge.nativePlayerReload() }
     @JavascriptInterface fun interagir(): Boolean = glEspera(false) {
         val ok = NativeBridge.nativeInteract()

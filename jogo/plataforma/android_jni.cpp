@@ -173,6 +173,7 @@ JNI_FN(void, nativeTeamGunSkin)(JNIEnv* env, jclass, jstring gun, jstring skin) 
 }
 JNI_FN(jboolean, nativePlayerSwap)(JNIEnv*, jclass) { return g_engine && jogo_trocar_arma(g_engine); }
 JNI_FN(jboolean, nativePlayerGrenade)(JNIEnv*, jclass) { return g_engine && jogo_granada(g_engine); }
+JNI_FN(jboolean, nativePlayerKit)(JNIEnv*, jclass) { return g_engine && jogo_kit(g_engine); }
 JNI_FN(void, nativePlayerReload)(JNIEnv*, jclass) { if (g_engine) engine_player_reload(g_engine); }
 static std::string jstr(JNIEnv* env, jbyteArray a) {
     if (!a) return {};

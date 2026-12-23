@@ -12,6 +12,7 @@ const PECAS = {
   pular: { nome: 'Pular', x: 0.949, y: 0.562 },
   agachar: { nome: 'Agachar', x: 0.873, y: 0.603 },
   granada: { nome: 'Granada', x: 0.797, y: 0.628 },
+  kit: { nome: 'Kit médico', x: 0.797, y: 0.462 },
   recarregar: { nome: 'Recarregar', x: 0.751, y: 0.795 },
   correr: { nome: 'Correr', x: 0.215, y: 0.615 },
   zoom: { nome: 'Zoom da luneta', x: 0.700, y: 0.640 },
@@ -46,6 +47,7 @@ function pecaHtml(id) {
     case 'pular': return `<button class="peca so-toque redondo" data-peca="pular" id="b-pular" style="width:44px;height:44px">${ICONE.cima}<span class="r">PULAR</span></button>`;
     case 'agachar': return `<button class="peca so-toque redondo" data-peca="agachar" id="b-agachar" style="width:44px;height:44px">${ICONE.baixo}<span class="r">AGACHAR</span></button>`;
     case 'granada': return `<button class="peca so-toque redondo" data-peca="granada" id="b-granada" style="width:44px;height:44px;border-color:rgba(252,211,77,.8)">${ICONE.granada}<span class="contador" id="n-granadas">2</span></button>`;
+    case 'kit': return `<button class="peca so-toque redondo kit" data-peca="kit" id="b-kit" style="width:44px;height:44px" aria-label="Kit médico">${ICONE.kit}<span class="contador" id="n-kits">1</span><svg class="anel" viewBox="0 0 48 48" aria-hidden="true"><circle cx="24" cy="24" r="22"/></svg></button>`;
     case 'correr': return `<button class="peca so-toque redondo" data-peca="correr" id="b-correr" style="width:44px;height:44px"><span style="font-size:17px;font-weight:900;line-height:1">»</span><span class="r">CORRER</span></button>`;
     case 'zoom': return '<div class="peca so-toque" data-peca="zoom" id="zoom-luneta" style="flex-direction:column;align-items:center;gap:6px;visibility:hidden"><button class="redondo" id="b-zoom-mais" style="width:44px;height:44px;font-size:24px;font-weight:800">+</button><span id="zoom-nivel" style="font-size:11px;font-weight:800;text-shadow:0 1px 2px #000">1,7x</span><button class="redondo" id="b-zoom-menos" style="width:44px;height:44px;font-size:24px;font-weight:800">−</button></div>';
     case 'recarregar': return `<button class="peca so-toque redondo" data-peca="recarregar" id="b-recarregar" style="width:40px;height:40px">${ICONE.recarregar}</button>`;
@@ -237,7 +239,7 @@ function montarHud(online, br = false) {
       ${online ? '' : '<button class="btn btn-escuro" id="aq-pronto">COMEÇAR AGORA</button>'}</div></div>
     <button id="botao-loja">${ICONE.sacola}<span>Loja de armas</span></button>
     ${ids.map(pecaHtml).join('')}
-    <div id="teclas" class="so-teclado">WASD andar · Shift correr · mouse olhar · clique atirar · botão direito mirar · Espaço pular · C agachar · R recarregar · Q trocar arma · G granada · E loja${online ? ' · V microfone (liga/desliga)' : ''} · Esc pausa</div>
+    <div id="teclas" class="so-teclado">WASD andar · Shift correr · mouse olhar · clique atirar · botão direito mirar · Espaço pular · C agachar · R recarregar · Q trocar arma · G granada · H kit médico · E loja${online ? ' · V microfone (liga/desliga)' : ''} · Esc pausa</div>
   </div>`), 'hud');
   partida.hud = t;
   aplicarOpacidadeHud();
@@ -390,6 +392,7 @@ function atualizarHud(j) {
     hTx($('#meta', t), `até ${j.meta || 25} abates`);
   }
   hTx($('#n-granadas', t), String(j.granadas | 0));
+  atualizarKit(t, j);
   // armas: imagem com a skin escolhida, balas no pente / reserva
   const armas = j.armas || [];
   $$('.slot', t).forEach((s, i) => {
@@ -578,6 +581,7 @@ function ligarControlesToque(t) {
   botao('#b-pular', () => motor.pular());
   botao('#b-agachar', (b) => { partida.agachado = !partida.agachado; motor.agachar(partida.agachado); b.classList.toggle('ligado', partida.agachado); });
   botao('#b-granada', () => { if (!motor.granada() && (ultimoHud.granadas | 0) === 0) aviso('Sem granadas: compre na loja da base ($ 300)'); });
+  botao('#b-kit', usarKit);
   botao('#b-recarregar', () => motor.recarregar());
   // correr: um toque e o boneco corre para a frente sozinho (para onde se olha); mexer no analógico ou tocar de novo, para
   botao('#b-correr', (b) => {
@@ -589,6 +593,31 @@ function ligarControlesToque(t) {
   });
   botao('#b-zoom-mais', () => motor.zoom(1));
   botao('#b-zoom-menos', () => motor.zoom(-1));
+}
+
+// Kit médico: tocar usa (2,8 s andando devagar, cura 70; atirar guarda); tocar de novo guarda. O anel do botão enche
+// enquanto usa
+function usarKit() {
+  if (motor.kit()) return;
+  const j = ultimoHud;
+  if ((j.kits | 0) === 0) aviso('Sem kit médico: compre na loja da base ($ 400)');
+  else if ((j.vida | 0) >= (j.vidaMax | 0)) aviso('Vida cheia');
+}
+function atualizarKit(t, j) {
+  const b = $('#b-kit', t);
+  if (!b) return;
+  const kits = j.kits | 0, uso = typeof j.kit === 'number' ? j.kit : -1;
+  hTx($('#n-kits', t), String(kits));
+  b.classList.toggle('usando', uso >= 0);
+  b.classList.toggle('vazio', uso < 0 && kits === 0);
+  hSt(b.querySelector('.anel circle'), 'strokeDashoffset', (138.2 * (1 - Math.max(0, uso))).toFixed(1));
+  const p = partida;
+  if (p.kitsAntes !== undefined && !j.morto) {
+    if (kits > p.kitsAntes && !p.loja) aviso('+1 kit médico', 1500);
+    else if (kits < p.kitsAntes && p.kitUsoAntes >= 0) aviso('+70 de vida', 1500);
+  }
+  p.kitsAntes = kits;
+  p.kitUsoAntes = uso;
 }
 
 function pararCorrida(t) {
@@ -619,6 +648,7 @@ addEventListener('keydown', (e) => {
     case 'KeyR': motor.recarregar(); break;
     case 'KeyQ': case 'Digit1': case 'Digit2': motor.trocar(); break;
     case 'KeyG': motor.granada(); break;
+    case 'KeyH': usarKit(); break;
     case 'KeyE': if (/Loja de armas/.test(ultimoHud.interagir || '')) abrirLojaPartida(); else motor.interagir(); break;
     case 'KeyV': if (!e.repeat) alternarMicrofone(); break;
   }
@@ -742,12 +772,14 @@ function atualizarLojaPartida(redesenhar) {
   el.dataset.chave = chave;
   const itens = j.itens || [];
   if (lojaSel === null || !itens.some((i) => i.id === lojaSel)) lojaSel = (itens.find((i) => i.usando) || itens[0] || {}).id;
-  const img = (it) => (it.arma === 'granada' ? '' : `armas/${it.arma}${conta.skinArma(it.arma) ? '_' + conta.skinArma(it.arma) : ''}.png`);
+  const consumivel = (it) => it.arma === 'granada' || it.arma === 'kit';  // granada e kit médico: comprados por unidade
+  const iconeDe = (it, tam) => (ICONE[it.arma] || '').replace(/width="24" height="24"/, `width="${tam}" height="${tam}"`);
+  const img = (it) => (consumivel(it) ? '' : `armas/${it.arma}${conta.skinArma(it.arma) ? '_' + conta.skinArma(it.arma) : ''}.png`);
   $('#lp-lista', el).innerHTML = itens.map((it) => {
     const estado = it.usando ? '<span class="azul" style="font-size:12px">usando</span>'
       : it.tem ? '<span class="verde" style="font-size:12px">sua</span>'
       : `<span style="color:${din >= it.preco ? '#86EFAC' : '#FCA5A5'}">$ ${fmt(it.preco)}</span>`;
-    const icone = it.arma === 'granada' ? `<span style="width:68px;display:flex;justify-content:center">${ICONE.granada}</span>` : `<img src="${img(it)}" alt="">`;
+    const icone = consumivel(it) ? `<span style="width:68px;display:flex;justify-content:center">${iconeDe(it, 24)}</span>` : `<img src="${img(it)}" alt="">`;
     return `<div class="linha-arma ${it.id === lojaSel ? 'sel' : ''}" data-id="${it.id}">${icone}<span class="cresce">${esc(it.nome)}</span>${estado}</div>`;
   }).join('');
   for (const d of $$('.linha-arma', el)) d.onclick = () => { lojaSel = Number(d.dataset.id); atualizarLojaPartida(true); };
@@ -756,21 +788,23 @@ function atualizarLojaPartida(redesenhar) {
   const det = $('#lp-det', el);
   const ficha = it.arma === 'granada'
     ? `Até 4 m: abate na hora · 4 a 8 m: 100 até 20 de dano · explode 3 s depois de jogar · você tem ${it.qtd}/${it.max}`
-    : `${it.dano} de dano no corpo, ${it.cabeca} na cabeça · ${it.tiros} tiros para abater · pente ${it.pente}`;
-  const barras = it.arma === 'granada' ? '' : `<div class="barras">
+    : it.arma === 'kit'
+      ? `Cura 70 de vida em 2,8 s (anda devagar; atirar guarda o kit) · quem você abate pode deixar um · você tem ${it.qtd}/${it.max}`
+      : `${it.dano} de dano no corpo, ${it.cabeca} na cabeça · ${it.tiros} tiros para abater · pente ${it.pente}`;
+  const barras = consumivel(it) ? '' : `<div class="barras">
       <span>Dano</span><span class="t"><i style="width:${Math.round(it.barra_dano * 100)}%;background:#F87171"></i></span>
       <span>Cadência</span><span class="t"><i style="width:${Math.round(it.barra_cadencia * 100)}%;background:#FBBF24"></i></span>
       <span>Precisão</span><span class="t"><i style="width:${Math.round(it.barra_precisao * 100)}%;background:#60A5FA"></i></span></div>`;
   let botao;
-  if (it.arma === 'granada') botao = it.qtd >= it.max ? '<button class="btn btn-escuro" disabled>JÁ TEM 2 GRANADAS</button>'
+  if (consumivel(it)) botao = it.qtd >= it.max ? `<button class="btn btn-escuro" disabled>JÁ TEM ${it.max} ${it.arma === 'kit' ? 'KITS' : 'GRANADAS'}</button>`
     : din >= it.preco ? `<button class="btn btn-ouro" id="lp-acao">COMPRAR POR $ ${fmt(it.preco)}</button>` : `<button class="btn" disabled style="background:#4B1D1D;color:#FCA5A5">FALTAM $ ${fmt(it.preco - din)}</button>`;
   else if (it.usando) botao = '<button class="btn btn-escuro" disabled>USANDO</button>';
   else if (it.tem) botao = '<button class="btn btn-azul" id="lp-acao">USAR</button>';
   else if (din >= it.preco) botao = `<button class="btn btn-ouro" id="lp-acao">COMPRAR POR $ ${fmt(it.preco)}</button>`;
   else botao = `<button class="btn" disabled style="background:#4B1D1D;color:#FCA5A5;font-weight:800">FALTAM $ ${fmt(it.preco - din)}</button>`;
   det.innerHTML = `<div class="linha"><span class="bebas cresce" style="font-size:34px">${esc(it.nome.toUpperCase())}</span>
-      <span style="font-weight:800;font-size:16px;color:${it.tem ? '#93C5FD' : din >= it.preco ? '#86EFAC' : '#FCA5A5'}">${it.tem && it.arma !== 'granada' ? 'SUA' : '$ ' + fmt(it.preco)}</span></div>
-    <div class="previa">${it.arma === 'granada' ? ICONE.granada.replace(/width="24" height="24"/, 'width="90" height="90"') : `<img src="${img(it)}" alt="${esc(it.nome)}">`}</div>
+      <span style="font-weight:800;font-size:16px;color:${it.tem ? '#93C5FD' : din >= it.preco ? '#86EFAC' : '#FCA5A5'}">${it.tem && !consumivel(it) ? 'SUA' : '$ ' + fmt(it.preco)}</span></div>
+    <div class="previa">${consumivel(it) ? iconeDe(it, 90) : `<img src="${img(it)}" alt="${esc(it.nome)}">`}</div>
     <span class="dica">${esc(ficha)}</span>${barras}${botao}`;
   const acao = $('#lp-acao', det);
   if (acao) acao.onclick = () => { aviso(motor.lojaComprar(it.id) || 'Pronto'); atualizarLojaPartida(true); };

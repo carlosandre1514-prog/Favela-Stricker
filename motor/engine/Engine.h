@@ -1,6 +1,7 @@
 #pragma once
 #include <unordered_map>
 #include <deque>
+#include <functional>
 #include <map>
 #include <memory>
 #include <string>
@@ -55,6 +56,7 @@ struct CharacterInfo {
     int ammo = 30;             // balas no pente (fuzil/escopeta/sniper do jogador)
     float reloadTimer = 0.f;   // > 0: recarregando (não atira)
     bool dying = false;        // tocando a animação de morte
+    float passoDist = 0.f;     // chão andado desde o último passo (som dos passos)
     // mão esquerda na arma (armas longas): ponto do guarda-mão no espaço da arma e peso do IK (0..1)
     bool hasSupport = false;
     glm::vec3 support{0.f};
@@ -91,7 +93,14 @@ struct CharacterInfo {
     bool wasAir = false, landing = false;  // pulo: estava no ar no quadro anterior / tocando a aterrissagem
     float jumpHold = 0.f;      // > 0: acabou de pular (conta como no ar mesmo com o chão ainda perto do pé)
     bool airborne = false;     // no ar (pulando/caindo): online, os outros veem o pulo
+    // kit médico na mão: segundos desde que começou a usar (< 0: não está usando; quem conta e termina é o jogo).
+    // A arma some e as mãos seguram a maleta (veja usarKit no Engine.cpp); as peças são criadas na hora
+    float kitUso = -1.f;
+    bool kitArma = false;      // a arma está escondida pelo kit (volta quando acaba)
+    Scene::Handle kitBase, kitTampa, kitInjetor;
 };
+// kit médico: duração do uso e o momento em que o injetor encosta no braço (segundos)
+constexpr float kKitDur = 2.8f, kKitAplica = 1.4f;
 // Animação de morte (não repete); sem ela, congela parado
 void playDeath(CharacterInfo& c);
 
@@ -291,6 +300,7 @@ struct Engine {
     std::vector<SoundEvent> sounds;
     std::string soundText;
     std::vector<glm::vec3> mapLamps;     // postes do mapa
+    std::function<int(float, float)> superficie;  // chão do mapa em (x, z): 0 concreto, 1 terra, 2 grama (passos)
     std::vector<LightObject> lightObjects;
     std::vector<DoorRT> doors;
     std::vector<Opening> openings;  // máx. Renderer::kMaxCuts ativas
@@ -411,6 +421,8 @@ void drawEffectsOverlay(Engine* e, const glm::mat4& vp, bool editor);
 // ---- personagens: movimento compartilhado por jogador e inimigos (Engine.cpp)
 bool driveCharacter(Engine* e, CharacterInfo& c, glm::vec3 move, float speed, bool jump, float dt, glm::vec3 face = glm::vec3(0.f));
 void animateCharacter(CharacterInfo& c, const glm::quat& rot, glm::vec3 vel, bool grounded, bool airborne);  // animação pela velocidade
+void passos(Engine* e, CharacterInfo& c, glm::vec3 pe, glm::vec3 vel, bool chao, float dt);  // som dos passos (pela distância andada)
+const char* somRecarga(const CharacterInfo& c);  // recarga da arma na mão (cada fuzil tem a sua)
 void deleteObject(Engine* e, Scene::Handle h);
 
 // Atualiza as caixas das aberturas no renderizador e na física (antes de desenhar)
@@ -453,6 +465,9 @@ bool kitPrototype(Engine* e, const char* name, Prototype& out, float lodFar);
 const Prototype* vegPrototype(Engine* e, const std::string& name);
 // Malhas fixas de um arquivo 3D (só os nós cujo nome, ou de um pai, contém `only`; nulo = todos), cada uma com a
 // matriz no espaço do arquivo, e a caixa que envolve todas. O modelo carregado é apagado depois.
+// Item 3D (caixa de munição, kit médico...): a malha é lida uma vez e cada cópia só aponta para ela. Sem sombra e sem
+// ser cortado pelas aberturas das paredes. parent: filho de outro objeto (pos no espaço dele)
+Scene::Handle spawnItem(Engine* e, const char* arquivo, const char* nome, glm::vec3 pos, GameObject* parent = nullptr);
 bool modelParts(Engine* e, const std::string& path, const char* only, std::vector<ProtoPart>& parts, AABB& box,
                 std::vector<std::string>* names = nullptr);  // names: nome do nó (e dos pais), normalizado, de cada peça
 void spawnPrototype(Engine* e, const Prototype& p, glm::vec3 pos, float yaw, float scale, std::vector<Scene::Handle>* out,

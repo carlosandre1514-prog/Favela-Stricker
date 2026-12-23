@@ -1947,6 +1947,278 @@ int main(int argc, char** argv) {
         std::printf(g_fail ? "FALHOU\n" : "OK\n");
         return g_fail ? 1 : 0;
     }
+    // Itens 3D (SO_ITENS=1): a caixa de munição e o kit médico (fechado e aberto) de perto. Foto itens_<n>.png
+    if (std::getenv("SO_ITENS")) {
+        using nlohmann::json;
+        engine_new_scene(e);
+        engine_set_time_of_day(e, std::getenv("HORA") ? float(std::atof(std::getenv("HORA"))) : 13.f);
+        engine_set_quality(e, std::getenv("NIVEL") ? std::atoi(std::getenv("NIVEL")) : 3);
+        auto por = [&](const char* arq, glm::vec3 p, glm::vec3 rot) {
+            json sp = {{"tipo", "modelo"}, {"arquivo", arq}, {"pos", {p.x, p.y, p.z}}, {"rot", {rot.x, rot.y, rot.z}}};
+            const int id = engine_add_spec(e, sp.dump().c_str());
+            if (id < 0) { std::printf("  [ERRO] %s: %s\n", arq, engine_last_error(e)); ++g_fail; }
+            return id;
+        };
+        por("kit:itens/caixa_municao", {0.f, 0.f, 0.f}, {0.f, 25.f, 0.f});
+        por("kit:itens/kit_medico_base", {0.45f, 0.f, 0.f}, {0.f, -20.f, 0.f});
+        por("kit:itens/kit_medico_tampa", {0.45f - 0.085f * std::sin(-0.349f), 0.075f, -0.085f * std::cos(-0.349f)}, {0.f, -20.f, 0.f});
+        por("kit:itens/kit_medico_base", {0.85f, 0.f, 0.1f}, {0.f, 10.f, 0.f});
+        por("kit:itens/kit_medico_tampa", {0.85f - 0.085f * std::sin(0.1745f), 0.075f, 0.1f - 0.085f * std::cos(0.1745f)}, {-105.f, 10.f, 0.f});
+        {   // o injetor deitado no encaixe da bandeja (x 0,0635, z 0,0425 na maleta; agulha para a direita)
+            const float a = 0.1745f, ix = 0.0635f, iz = 0.0425f;
+            const float pos[3] = {0.85f + ix * std::cos(a) + iz * std::sin(a), 0.075f + 0.0118f, 0.1f - ix * std::sin(a) + iz * std::cos(a)};
+            const float rot[3] = {0.f, 100.f, 0.f}, esc[3] = {0.85f, 0.85f, 0.85f};
+            const int id = por("kit:itens/kit_injetor", {pos[0], pos[1], pos[2]}, {rot[0], rot[1], rot[2]});
+            if (id >= 0) engine_set_transform(e, id, pos, rot, esc);
+        }
+        const float vistas[3][6] = {{0.42f, 0.1f, 0.05f, 0.35f, 0.5f, 1.25f}, {0.f, 0.1f, 0.f, 0.9f, 0.35f, 0.6f}, {0.85f, 0.06f, 0.1f, -0.5f, 0.75f, 0.55f}};
+        for (int k = 0; k < 3; ++k) {
+            engine_set_camera(e, vistas[k][0], vistas[k][1], vistas[k][2], vistas[k][3], vistas[k][4], vistas[k][5]);
+            frames(e, 3);
+            char fn[32]; std::snprintf(fn, sizeof fn, "itens_%d.png", k);
+            save(out, fn);
+        }
+        engine_destroy(e);
+        std::printf(g_fail ? "FALHOU\n" : "OK\n");
+        return g_fail ? 1 : 0;
+    }
+    // Kit médico (SO_KIT=1; FP=1 primeira pessoa; NIVEL): o jogador ferido usa o kit (fotos kit_<fase>.png durante a
+    // animação: de frente em terceira pessoa ou pelo olho), cura 70 e gasta o kit; atirar no meio guarda sem curar; um
+    // robô ferido e sem inimigo à vista usa o dele sozinho. Os robôs vão para longe (não atrapalham)
+    if (std::getenv("SO_KIT")) {
+        eng::Engine* E = reinterpret_cast<eng::Engine*>(e);
+        const bool fp = std::getenv("FP") && std::atoi(std::getenv("FP")) != 0;
+        abrirPartida();
+        engine_set_quality(e, std::getenv("NIVEL") ? std::atoi(std::getenv("NIVEL")) : 2);
+        engine_set_time_of_day(e, 10.f);
+        jogo_escolhas(e, 0, 2, "m4a1", "smg");
+        engine_set_first_person(e, fp ? 1 : 0);
+        engine_set_play(e, 1);
+        frames(e, 30, 1.f / 30.f);
+        eng::TeamMatch& M = eng::matchOf(E);
+        const int pf = eng::playerFighter(E);
+        if (pf < 0 || E->player < 0) { std::printf("  [ERRO] sem jogador\n"); return 1; }
+        auto longe = [&]() {  // robôs a 400 m (não veem o jogador nem levam tiro)
+            for (eng::Fighter& f : M.f)
+                if (f.bot)
+                    if (eng::GameObject* g = E->scene.get(f.root)) {
+                        g->transform.setPosition(glm::vec3(400.f + float(&f - &M.f[0]) * 80.f, 60.f, 400.f));  // (longe um do outro)
+                        if (g->rigidBody) { E->physics.syncFromTransform(*g->rigidBody); E->physics.setEnabled(*g->rigidBody, false); }
+                        f.target = -1; f.path.clear();
+                    }
+        };
+        longe();
+        frames(e, 10, 1.f / 30.f);
+        eng::CharacterInfo* c = &E->characters[E->player];
+        eng::GameObject* body = E->scene.get(c->root);
+        // terceira pessoa: a câmera de frente, um pouco de lado
+        const float lado = std::getenv("KITCAM") ? float(std::atof(std::getenv("KITCAM"))) : 0.55f;  // (radianos; 0 = de frente)
+        auto camera = [&]() {
+            if (fp || !body) return;
+            const glm::vec3 cf = body->transform.rotation * glm::vec3(0, 0, 1);
+            E->editorCam.yaw = std::atan2(cf.x, cf.z) + lado;
+            E->editorCam.pitch = std::getenv("KITPITCH") ? float(std::atof(std::getenv("KITPITCH"))) : -0.12f;
+            E->editorCam.distance = 2.2f;
+        };
+        E->game.playerHp = 25.f;
+        M.lastDamage = 0.f;  // (sem a vida voltando sozinha no meio do teste)
+        const int kits0 = M.f[pf].kits;
+        if (!jogo_kit(e)) { std::printf("  [ERRO] o kit não começou (kits=%d)\n", kits0); ++g_fail; }
+        const float fotos[] = {0.25f, 0.6f, 0.85f, 1.2f, 1.6f, 2.4f};
+        // KITCAMS="0,1.57,...": cada foto de vários lados (os quadros seguintes, quase no mesmo instante)
+        std::vector<float> lados;
+        if (const char* l = std::getenv("KITCAMS")) for (const char* q = l; *q;) { lados.push_back(float(std::atof(q))); while (*q && *q != ',') ++q; if (*q) ++q; }
+        int fi = 0;
+        for (int k = 0; k < 200 && c->kitUso >= 0.f; ++k) {
+            camera();
+            M.lastDamage = 0.f;
+            frames(e, 1, 1.f / 30.f);
+            c = &E->characters[E->player];
+            if (fi < 6 && c->kitUso >= fotos[fi]) {
+                char fn[40]; std::snprintf(fn, sizeof fn, "kit_%s%d.png", fp ? "fp" : "3p", fi);
+                save(out, fn);
+                for (size_t li = 0; li < lados.size() && !fp; ++li) {
+                    const float antes = c->kitUso;
+                    const glm::vec3 cf = body->transform.rotation * glm::vec3(0, 0, 1);
+                    E->editorCam.yaw = std::atan2(cf.x, cf.z) + lados[li];
+                    E->editorCam.pitch = -0.25f; E->editorCam.distance = 1.9f;
+                    c->kitUso = antes;  // (o mesmo instante da animação em todos os lados)
+                    frames(e, 1, 1.f / 30.f);
+                    c = &E->characters[E->player];
+                    c->kitUso = antes;
+                    std::snprintf(fn, sizeof fn, "kit_3p%d_l%zu.png", fi, li);
+                    save(out, fn);
+                    if (std::getenv("KITSEM")) {  // a mesma foto sem a maleta (para ver as mãos)
+                        for (eng::Scene::Handle h : {c->kitBase, c->kitTampa})
+                            if (eng::GameObject* g = E->scene.get(h)) eng::Scene::forEachInSubtree(*g, [](eng::GameObject& o) { o.active = false; });
+                        c->kitUso = antes;
+                        frames(e, 1, 1.f / 30.f);
+                        c = &E->characters[E->player];
+                        c->kitUso = antes;
+                        std::snprintf(fn, sizeof fn, "kit_3p%d_l%zu_sem.png", fi, li);
+                        save(out, fn);
+                        for (eng::Scene::Handle h : {c->kitBase, c->kitTampa})
+                            if (eng::GameObject* g = E->scene.get(h)) eng::Scene::forEachInSubtree(*g, [](eng::GameObject& o) { o.active = true; });
+                    }
+                }
+                ++fi;
+            }
+        }
+        frames(e, 2, 1.f / 30.f);
+        std::printf("  usou o kit: vida 25 -> %.0f, kits %d -> %d\n", E->game.playerHp, kits0, M.f[pf].kits);
+        if (E->game.playerHp < 90.f || E->game.playerHp > 100.f) { std::printf("  [ERRO] o kit não curou 70\n"); ++g_fail; }
+        if (M.f[pf].kits != kits0 - 1) { std::printf("  [ERRO] o kit não foi gasto\n"); ++g_fail; }
+        // atirar no meio guarda o kit (sem curar, sem gastar)
+        M.f[pf].kits = 1;
+        E->game.playerHp = 40.f;
+        jogo_kit(e);
+        for (int k = 0; k < 30; ++k) { M.lastDamage = 0.f; frames(e, 1, 1.f / 30.f); }
+        engine_player_fire(e);
+        for (int k = 0; k < 75; ++k) { M.lastDamage = 0.f; frames(e, 1, 1.f / 30.f); }
+        c = &E->characters[E->player];
+        std::printf("  atirou no meio: vida %.0f, kits %d, usando %s\n", E->game.playerHp, M.f[pf].kits, c->kitUso >= 0.f ? "sim" : "não");
+        if (E->game.playerHp > 45.f || M.f[pf].kits != 1 || c->kitUso >= 0.f) { std::printf("  [ERRO] atirar não guardou o kit\n"); ++g_fail; }
+        if (eng::GameObject* w = E->scene.get(c->weapon); !w || !w->active) { std::printf("  [ERRO] a arma não voltou depois do kit\n"); ++g_fail; }
+        if (E->scene.get(c->kitBase) || E->scene.get(c->kitTampa)) { std::printf("  [ERRO] o kit ficou no mundo\n"); ++g_fail; }
+        // robô ferido, sem ninguém à vista: usa o kit dele sozinho
+        int bi = -1;
+        for (size_t k = 0; k < M.f.size(); ++k) if (M.f[k].bot && !M.f[k].dead) { bi = int(k); break; }
+        if (bi >= 0) {
+            eng::Fighter& b = M.f[bi];
+            b.hp = 30.f; b.kits = 1; b.hurtAgo = 2.f;
+            bool usou = false;
+            for (int k = 0; k < 120; ++k) {
+                b.hurtAgo = std::min(b.hurtAgo, 4.f);  // (sem a vida voltando sozinha)
+                frames(e, 1, 1.f / 30.f);
+                const int ci = -1;
+                (void)ci;
+                for (const eng::CharacterInfo& cc : E->characters) if (cc.root.index == b.root.index && cc.root.gen == b.root.gen && cc.kitUso >= 0.f) usou = true;
+            }
+            std::printf("  robô ferido: usou o kit %s, vida 30 -> %.0f, kits %d\n", usou ? "sim" : "não", b.hp, b.kits);
+            if (!usou || b.hp < 95.f || b.kits != 0) { std::printf("  [ERRO] o robô não usou o kit\n"); ++g_fail; }
+        }
+        engine_set_play(e, 0);
+        engine_destroy(e);
+        std::printf(g_fail ? "FALHOU\n" : "OK\n");
+        return g_fail ? 1 : 0;
+    }
+    // Sons da partida (SO_SONS=1): o jogador corre e anda (passos no chão certo), atira com cada arma (o som de cada
+    // uma) e recarrega (a recarga de cada uma). Conta o que o motor pediu para tocar.
+    if (std::getenv("SO_SONS")) {
+        using nlohmann::json;
+        std::map<std::string, int> cont;
+        auto colher = [&]() {
+            std::string t = engine_poll_sounds(e);
+            for (size_t a = 0; a < t.size();) {
+                size_t b = t.find('\n', a); if (b == std::string::npos) b = t.size();
+                std::string l = t.substr(a, b - a);
+                ++cont[l.substr(0, l.find('\t'))];
+                a = b + 1;
+            }
+        };
+        auto quadros = [&](int n) { for (int k = 0; k < n; ++k) { engine_frame(e, 1.f / 30.f); colher(); } };
+        abrirPartida();
+        engine_set_quality(e, 0);
+        jogo_escolhas(e, 0, 2, "m4a1", "smg");
+        engine_set_first_person(e, 1);
+        engine_set_play(e, 1);
+        quadros(20);
+        cont.clear();
+        for (int k = 0; k < 240; ++k) {  // corre 4 s e anda 4 s, virando devagar (não fica preso numa parede)
+            engine_player_input(e, std::sin(k * 0.025f) * 0.6f, 1.f, k < 120 ? 1 : 0);
+            quadros(1);
+        }
+        engine_player_input(e, 0.f, 0.f, 0);
+        quadros(10);
+        int passos = 0;
+        for (auto& [n, q] : cont) if (n.rfind("passo_", 0) == 0) { passos += q; std::printf("  %s: %d\n", n.c_str(), q); }
+        std::printf("  passos em 8 s: %d\n", passos);
+        if (passos < 12) { std::printf("  [ERRO] quase não há passos\n"); ++g_fail; }
+        cont.clear();
+        for (int k = 0; k < 12; ++k) { engine_player_fire(e); quadros(3); }
+        engine_player_reload(e);
+        quadros(60);
+        jogo_trocar_arma(e);
+        quadros(20);
+        for (int k = 0; k < 12; ++k) { engine_player_fire(e); quadros(3); }
+        engine_player_reload(e);
+        quadros(60);
+        for (auto& [n, q] : cont) if (n.rfind("passo_", 0) != 0) std::printf("  %s: %d\n", n.c_str(), q);
+        if (!cont["tiro_m4"]) { std::printf("  [ERRO] a M4A1 sem o som dela\n"); ++g_fail; }
+        if (!cont["tiro_smg"]) { std::printf("  [ERRO] a Sub 9mm sem o som dela\n"); ++g_fail; }
+        if (!cont["recarga_m4"] || !cont["recarga_smg"]) { std::printf("  [ERRO] recarga sem o som da arma\n"); ++g_fail; }
+        engine_set_play(e, 0);
+        engine_destroy(e);
+        std::printf(g_fail ? "FALHOU\n" : "OK\n");
+        return g_fail ? 1 : 0;
+    }
+    // Poste de quem está longe, à noite (SO_POSTE=1; NIVEL, HORA=22, DIST=50): um personagem parado ao lado de um
+    // poste, a DIST metros, na frente da câmera (jogando: a mesma visão e neblina da partida). Foto poste.png e se o
+    // poste dele está entre as luzes do quadro (antes ficava apagado: longe de você, e ele sumia no escuro).
+    if (std::getenv("SO_POSTE")) {
+        using nlohmann::json;
+        eng::Engine* E = reinterpret_cast<eng::Engine*>(e);
+        abrirPartida();
+        const int nivel = std::getenv("NIVEL") ? std::atoi(std::getenv("NIVEL")) : 0;
+        engine_set_quality(e, nivel);
+        engine_set_time_of_day(e, std::getenv("HORA") ? float(std::atof(std::getenv("HORA"))) : 22.f);
+        const float dist = std::getenv("DIST") ? float(std::atof(std::getenv("DIST"))) : 50.f;
+        auto chao = [&](glm::vec3 p, float& y) {
+            glm::vec3 hit; eng::GameObject* o = nullptr; float fr = 1.f;
+            if (!E->physics.raycastIgnoring({p.x, p.y + 6.f, p.z}, {p.x, p.y - 30.f, p.z}, nullptr, hit, o, fr)) return false;
+            y = hit.y; return true;
+        };
+        auto livre = [&](glm::vec3 a, glm::vec3 b) {
+            glm::vec3 hit; eng::GameObject* o = nullptr; float fr = 1.f;
+            return !E->physics.raycastIgnoring(a, b, nullptr, hit, o, fr);
+        };
+        int li = -1; float yawCam = 0.f; glm::vec3 alvo(0.f), cam(0.f);
+        const int pular = std::getenv("POSTE") ? std::atoi(std::getenv("POSTE")) : 0;  // (outro poste: o N-ésimo que serve)
+        int achados = 0;
+        for (int i = 0; i < int(E->mapLamps.size()) && li < 0; ++i) {
+            const glm::vec3 L = E->mapLamps[i];
+            for (int k = 0; k < 16 && li < 0; ++k) {
+                const float yw = k * 0.3927f;
+                const glm::vec3 dir(std::sin(yw), 0.f, std::cos(yw));
+                glm::vec3 pe = L + dir * 1.6f;  // ao lado do poste, do lado da câmera
+                float ya, yc;
+                if (!chao(pe, ya) || std::fabs(ya - (L.y - 4.f)) > 4.f) continue;
+                pe.y = ya;
+                glm::vec3 c = pe + dir * dist;
+                if (!chao(c, yc) || std::fabs(yc - ya) > 6.f) continue;
+                c.y = yc + 1.65f;
+                if (!livre(pe + glm::vec3(0, 1.2f, 0), c) || !livre(pe + glm::vec3(0, 0.4f, 0), c)) continue;
+                if (achados++ < pular) break;
+                li = i; yawCam = yw; alvo = pe; cam = c;
+            }
+        }
+        if (li < 0) { std::printf("  [ERRO] nenhum poste com a rua livre a %.0f m\n", dist); return 1; }
+        json look = json::parse(jogo_aparencia_roupa(1, 0));
+        json sp = {{"tipo", "personagem"}, {"aparencia", look}, {"semente", 7}, {"pos", {alvo.x, alvo.y, alvo.z}}, {"rot", {0.0, yawCam * 57.2958, 0.0}}};
+        if (engine_add_spec(e, sp.dump().c_str()) < 0) { std::printf("  [ERRO] personagem: %s\n", engine_last_error(e)); return 1; }
+        E->playing = true;  // (como na partida: a visão do nível, a neblina e as luzes de quem está longe)
+        E->player = -1;     // (a câmera do teste: sem o jogador do projeto, que a câmera seguiria)
+        const float pitch = std::atan2(cam.y - (alvo.y + 1.f), dist);
+        engine_set_camera(e, alvo.x, alvo.y + 1.f, alvo.z, yawCam, pitch, glm::length(cam - (alvo + glm::vec3(0, 1.f, 0))));
+        frames(e, 6);
+        eng::PointLight luzes[eng::kMaxPointLights];
+        const int nl = eng::gatherLights(E, luzes, nivel <= 0 ? 3 : nivel == 1 ? 4 : eng::kMaxPointLights);
+        bool aceso = false;
+        for (int k = 0; k < nl; ++k) aceso |= glm::length(luzes[k].position - E->mapLamps[li]) < 0.01f;
+        std::printf("  poste %d a %.1f m da câmera · %d luzes no quadro · o poste dele %s\n", li, glm::length(E->mapLamps[li] - cam), nl, aceso ? "ACESO" : "apagado");
+        if (!aceso) { std::printf("  [ERRO] o poste de quem está longe na tela ficou apagado\n"); ++g_fail; }
+        if (std::getenv("DETALHE")) {
+            for (const eng::Animator* a : E->animators)
+                if (a && a->space) { const glm::vec3 p = a->space->worldPosition(); std::printf("    animador em (%.1f, %.1f, %.1f) a %.1f m\n", p.x, p.y, p.z, glm::length(p - cam)); }
+            for (int k = 0; k < nl; ++k) std::printf("    luz %d em (%.1f, %.1f, %.1f) r %.0f i %.0f\n", k, luzes[k].position.x, luzes[k].position.y, luzes[k].position.z, luzes[k].radius, luzes[k].intensity);
+            std::printf("    poste dele em (%.1f, %.1f, %.1f), personagem em (%.1f, %.1f, %.1f)\n", E->mapLamps[li].x, E->mapLamps[li].y, E->mapLamps[li].z, alvo.x, alvo.y, alvo.z);
+        }
+        save(out, "poste.png");
+        E->playing = false;
+        engine_destroy(e);
+        std::printf(g_fail ? "FALHOU\n" : "OK\n");
+        return g_fail ? 1 : 0;
+    }
     // Foto do mapa (SO_FOTO="x,y,z,yaw,pitch,dist;..."; HORA=17): fotos foto_<n>.png (tamanho: LARGURA/ALTURA)
     if (const char* lista = std::getenv("SO_FOTO")) {
         const char* proj = "app/src/main/assets/exemplos/5_policia_x_bandidos.json";

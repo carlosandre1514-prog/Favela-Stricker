@@ -22,6 +22,7 @@ int         jogo_equipar(Engine*, const char* arma);     // no aquecimento: troc
 const char* jogo_hud(Engine*);                       // estado para o HUD (JSON)
 int         jogo_trocar_arma(Engine*);               // troca rápida principal <-> segunda (1 se trocou)
 int         jogo_granada(Engine*);                   // joga granada (1 se jogou)
+int         jogo_kit(Engine*);                       // usa o kit médico / guarda (1 se começou ou guardou)
 const char* jogo_loja(Engine*);                      // loja aberta (JSON com itens) ou ""
 const char* jogo_loja_comprar(Engine*, int item);    // compra/equipa; devolve a mensagem
 void        jogo_loja_fechar(Engine*);
