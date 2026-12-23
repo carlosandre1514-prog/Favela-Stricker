@@ -41,8 +41,19 @@ public:
             }
             ::closedir(d);
         }
-        if (total > kLimite)
+        // formato novo (v2: texturas ETC2 no lugar das imagens descomprimidas): o que era do formato antigo só
+        // ocupava espaço no celular (a 0.88 guardava as imagens das armas descomprimidas, dezenas de MB)
+        bool versaoVelha = true;
+        const std::string marca = dir_ + "/versao";
+        if (FILE* f = std::fopen(marca.c_str(), "rb")) {
+            uint32_t v = 0;
+            versaoVelha = std::fread(&v, sizeof(v), 1, f) != 1 || v != kVersao;
+            std::fclose(f);
+        }
+        if (total > kLimite || versaoVelha) {
             for (const std::string& p : arquivos) std::remove(p.c_str());
+            if (FILE* f = std::fopen(marca.c_str(), "wb")) { const uint32_t v = kVersao; std::fwrite(&v, sizeof(v), 1, f); std::fclose(f); }
+        }
 #endif
     }
     bool ligado() const { return !dir_.empty(); }
@@ -86,15 +97,24 @@ public:
 
 private:
     struct Cab { char magica[4]; uint32_t versao; int64_t tamanho, data; };
-    static constexpr uint32_t kVersao = 1;
-    static constexpr uint64_t kLimite = 150ull << 20;  // 150 MB  // muda se o formato dos dados guardados mudar
+    static constexpr uint32_t kVersao = 2;              // muda se o formato dos dados guardados mudar
+    static constexpr uint64_t kLimite = 150ull << 20;  // 150 MB
 
+    // origem = arquivo (vale enquanto o tamanho e a data dele forem os mesmos) ou "@versão" (o que não vem de
+    // arquivo, como as texturas geradas pelo código: vale enquanto a versão for a mesma)
     static bool cabecalho(const std::string& origem, Cab& c) {
-        struct stat st;
-        if (::stat(origem.c_str(), &st) != 0) return false;
         std::memset(&c, 0, sizeof(c));
         std::memcpy(c.magica, "FSC1", 4);
         c.versao = kVersao;
+        if (!origem.empty() && origem[0] == '@') {
+            uint64_t h = 1469598103934665603ull;
+            for (unsigned char ch : origem) { h ^= ch; h *= 1099511628211ull; }
+            c.tamanho = int64_t(h);
+            c.data = -1;
+            return true;
+        }
+        struct stat st;
+        if (::stat(origem.c_str(), &st) != 0) return false;
         c.tamanho = int64_t(st.st_size);
         c.data = int64_t(st.st_mtime);
         return true;

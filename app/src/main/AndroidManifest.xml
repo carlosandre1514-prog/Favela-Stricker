@@ -8,11 +8,13 @@
     <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS" />
     <uses-permission android:name="android.permission.VIBRATE" />
 
+    <!-- appCategory game: o Android e o Game Booster da Samsung tratam como jogo (perfil de desempenho de jogo) -->
     <application
         android:label="Favela Strike"
         android:icon="@mipmap/ic_launcher"
         android:roundIcon="@mipmap/ic_launcher_round"
         android:allowBackup="false"
+        android:appCategory="game"
         android:theme="@android:style/Theme.Material.NoActionBar.Fullscreen">
         <activity
             android:name=".JogoActivity"

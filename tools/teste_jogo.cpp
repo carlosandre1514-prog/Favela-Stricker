@@ -667,6 +667,44 @@ int main(int argc, char** argv) {
         engine_set_camera(e, 0.f, 0.f, 0.f, 0.f, 0.05f, 3.f);
         frames(e, 120);
         mem("partida (10 lutadores)");
+        {   // celular e PC comprimem (ETC2): textura grande descomprimida = algum caminho ficou de fora
+            auto& tm = eng::TextureManager::instance();
+            size_t nEtc = 0, bEtc = 0, bTotal = 0;
+            for (const auto& i : tm.infos) {
+                bTotal += i.bytes;
+                if (i.comprimida) { ++nEtc; bEtc += i.bytes; }
+                else if (tm.comprimir && size_t(i.w) * i.h >= 128 * 128) {
+                    std::printf("  [ERRO] textura sem compressão: %dx%d %s\n", i.w, i.h, i.rotulo.c_str());
+                    ++g_fail;
+                }
+            }
+            std::printf("  texturas ETC2: %zu de %zu (%.1f de %.1f MB)\n", nEtc, tm.infos.size(), bEtc / 1048576.0, bTotal / 1048576.0);
+            if (tm.comprimir && bTotal > (60u << 20)) {  // Leve com textura avançada: ~21 MB (eram 229 sem compressão)
+                std::printf("  [ERRO] texturas demais para um celular de 4 GB: %.0f MB\n", bTotal / 1048576.0);
+                ++g_fail;
+            }
+        }
+        if (std::getenv("TEXTURAS")) {  // as texturas que mais ocupam (de onde vieram, tamanho, comprimida ou não)
+            auto& tm = eng::TextureManager::instance();
+            std::vector<eng::TextureManager::Info> v = tm.infos;
+            std::sort(v.begin(), v.end(), [](const auto& a, const auto& b) { return a.bytes > b.bytes; });
+            std::map<std::string, std::pair<size_t, int>> grupos;  // por pasta/tipo
+            for (const auto& i : v) {
+                std::string g = i.rotulo;
+                if (size_t p = g.find("/personagens/"); p != std::string::npos) g = "personagens";
+                else if (size_t q = g.find("/armas/"); q != std::string::npos) g = "armas";
+                else if (g.rfind("material:", 0) == 0) g = "materiais do mapa (" + g.substr(g.rfind(':') + 1) + ")";
+                else if (size_t r = g.find("/kit/"); r != std::string::npos) g = "kit: " + g.substr(r + 5, g.find('/', r + 5) - r - 5);
+                grupos[g].first += i.bytes; grupos[g].second++;
+            }
+            std::printf("  texturas por grupo:\n");
+            std::vector<std::pair<std::string, std::pair<size_t, int>>> gs(grupos.begin(), grupos.end());
+            std::sort(gs.begin(), gs.end(), [](const auto& a, const auto& b) { return a.second.first > b.second.first; });
+            for (const auto& [g, q] : gs) std::printf("    %6.1f MB  %3d  %s\n", q.first / 1048576.0, q.second, g.c_str());
+            std::printf("  as 25 maiores:\n");
+            for (size_t k = 0; k < v.size() && k < 25; ++k)
+                std::printf("    %6.1f MB  %4dx%-4d %s %s\n", v[k].bytes / 1048576.0, v[k].w, v[k].h, v[k].comprimida ? "ETC2" : "RGBA", v[k].rotulo.c_str());
+        }
         {   // loja de armas na base: botão no HUD, abre, granada sem dinheiro é recusada
             auto hud = nlohmann::json::parse(std::string(jogo_hud(e)));
             std::string label = hud.value("interagir", "");

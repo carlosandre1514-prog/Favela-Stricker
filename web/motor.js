@@ -6,6 +6,13 @@
 
 const ANDROID = typeof window.Nativo === 'object' && window.Nativo !== null;
 const TOQUE = ANDROID || matchMedia('(pointer: coarse)').matches || 'ontouchstart' in window;
+// textura avançada no site: começa desligada em celular/tablet de até 4 GB (no navegador as texturas vão sem
+// compressão). deviceMemory é arredondado para baixo (6 GB aparece como 4); sem ele (Safari), desligada no toque
+function avancadaPadrao() {
+  if (!TOQUE) return 1;
+  const m = navigator.deviceMemory;
+  return m && m > 4 ? 1 : 0;
+}
 // plataforma de quem joga (aparece no chat e no perfil; o multiplayer é o mesmo para as três)
 const PLATAFORMA = ANDROID ? 'android' : /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1) ? 'ios' : 'pc';
 if (ANDROID) { document.documentElement.classList.add('android'); document.body.classList.add('android'); }
@@ -140,7 +147,7 @@ const motor = ANDROID ? {
   redeEvento: (s) => wasm('web_rede_evento', null, ['string'], [s]),
   nivel: () => guardado.get('nivel', TOQUE ? 0 : 2),
   mudarNivel: (n) => { guardado.set('nivel', n); location.reload(); },  // texturas e modelos são preparados ao abrir
-  avancada: () => guardado.get('avancada', 1) !== 0,
+  avancada: () => guardado.get('avancada', avancadaPadrao()) !== 0,
   mudarAvancada: (on) => { guardado.set('avancada', on ? 1 : 0); location.reload(); },
   fps: () => guardado.get('fps', motor.nivel() >= 3 ? 60 : 30),  // sem escolha: 30 abaixo do Ultra, 60 no Ultra
   mudarFps: (f) => { guardado.set('fps', f >= 60 ? 60 : 30); if (M) wasm('web_limite_fps', null, ['number', 'number'], [f >= 60 ? 60 : 30, motor.nivel()]); },

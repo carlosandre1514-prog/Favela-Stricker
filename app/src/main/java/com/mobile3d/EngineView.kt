@@ -3,6 +3,9 @@ package com.mobile3d
 import android.app.Activity
 import android.opengl.EGL14
 import android.opengl.GLSurfaceView
+import android.os.Build
+import android.os.PerformanceHintManager
+import android.os.Process
 import android.widget.Toast
 import javax.microedition.khronos.egl.EGLConfig
 import javax.microedition.khronos.opengles.GL10
@@ -33,6 +36,18 @@ class EngineView(activity: Activity, private val shaderDir: String, private val 
     // de quadros do nível como alvo; se o celular não aguenta, o motor desenha menor e estica (sem piscar)
     private fun fpsAlvo() = if (quality >= 3 || amostras > 0) 0 else maxFps
 
+    // Dica de desempenho (Android 12+): o jogo diz ao sistema quanto tempo tem para cada quadro (33 ms a 30 por
+    // segundo) e quanto gastou de verdade. O sistema acelera o processador só quando o quadro aperta e alivia
+    // quando sobra tempo: menos engasgo nos picos e menos aquecimento (o celular não perde velocidade depois de
+    // uns minutos de partida). Sem suporte no aparelho, nada muda.
+    @Volatile private var dica: Any? = null  // PerformanceHintManager.Session (Any: a classe só existe no Android 12+)
+
+    override fun onDetachedFromWindow() {
+        super.onDetachedFromWindow()
+        if (Build.VERSION.SDK_INT >= 31) try { (dica as? PerformanceHintManager.Session)?.close() } catch (_: Exception) {}
+        dica = null
+    }
+
     override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
         super.onSizeChanged(w, h, oldw, oldh)
         if (renderScale < 1f) post { holder.setFixedSize((w * renderScale).toInt().coerceAtLeast(1), (h * renderScale).toInt().coerceAtLeast(1)) }
@@ -50,6 +65,31 @@ class EngineView(activity: Activity, private val shaderDir: String, private val 
             private var inicioSegundo = 0L
             private var somaMs = 0f
             private var piorMs = 0f
+            private var alvoDica = 0L        // tempo do quadro informado à dica de desempenho (ns)
+            private var semDica = false      // aparelho sem a dica (não tenta de novo a cada quadro)
+
+            // cria a sessão na thread GL (é ela que desenha) e acompanha o limite de quadros escolhido
+            private fun ajustarDica() {
+                if (Build.VERSION.SDK_INT < 31 || semDica) return
+                val alvo = 1_000_000_000L / maxFps.coerceIn(1, 240)
+                try {
+                    val s = dica as? PerformanceHintManager.Session
+                    if (s == null) {
+                        val gerente = context.getSystemService(PerformanceHintManager::class.java)
+                        val nova = gerente?.createHintSession(intArrayOf(Process.myTid()), alvo)
+                        if (nova == null) { semDica = true; return }
+                        dica = nova
+                        alvoDica = alvo
+                    } else if (alvo != alvoDica) {
+                        s.updateTargetWorkDuration(alvo)
+                        alvoDica = alvo
+                    }
+                } catch (_: Exception) { semDica = true }
+            }
+            private fun informarDica(trabalhoNs: Long) {
+                if (Build.VERSION.SDK_INT < 31 || trabalhoNs <= 0) return
+                try { (dica as? PerformanceHintManager.Session)?.reportActualWorkDuration(trabalhoNs) } catch (_: Exception) {}
+            }
 
             // Limite de quadros sem engasgo: se o limite divide a taxa da tela (30 numa tela de 60 Hz), a tela mostra
             // um quadro do jogo a cada 2 atualizações (eglSwapInterval 2): os quadros saem sempre com o mesmo
@@ -119,8 +159,10 @@ class EngineView(activity: Activity, private val shaderDir: String, private val 
                     medidorFps = contaQuadros; medidorMs = if (contaQuadros > 0) somaMs / contaQuadros else 0f; medidorPior = piorMs
                     contaQuadros = 0; somaMs = 0f; piorMs = 0f; inicioSegundo = now
                 }
+                ajustarDica()
                 NativeBridge.nativeFrame(dt)
                 afterFrame?.invoke(frame++)   // sons, tiro, olhar e o que a página lê (thread GL)
+                informarDica(System.nanoTime() - now)  // só o trabalho do quadro (sem a espera do ritmo da tela)
             }
         })
         renderMode = RENDERMODE_CONTINUOUSLY

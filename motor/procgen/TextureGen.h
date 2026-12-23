@@ -66,6 +66,8 @@ void setMaterialTextureDir(const char* dir);
 const TexData& proceduralTexture(Mat m);
 // Gera de uma vez (em paralelo) as que ainda não estão prontas nem no cache em disco
 void pregenerateTextures();
+// muda a cada compilação (as texturas geradas pelo código guardadas no celular valem só para a mesma versão)
+uint32_t proceduralTextureVersion();
 void releaseProceduralTextures();  // libera as cópias na RAM (a próxima proceduralTexture refaz/lê do cache)
 
 // Parâmetros PBR base de cada material (multiplicam o ORM)

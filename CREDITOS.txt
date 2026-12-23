@@ -45,6 +45,8 @@ Texturas do chão (grama, campo, floresta, chão batido, areia, terra arada, sei
 Bibliotecas
   GLM (MIT), tinygltf (MIT), nlohmann/json (MIT), stb_image / stb_image_write (domínio público / MIT),
   ufbx (MIT / domínio público), Bullet Physics (zlib).
+  etcpak — Bartosz Taudul (github.com/wolfpld/etcpak) — licença BSD 3 cláusulas: comprime as texturas em ETC2
+  no celular. Texto completo da licença em LICENCA_etcpak.txt (junto dos arquivos do jogo).
 
 Fontes das pichações e grafites (shaders/materials/fontes)
   Permanent Marker — Font Diner — Licença Apache 2.0

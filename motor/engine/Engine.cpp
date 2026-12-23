@@ -124,17 +124,33 @@ void ensureBasics(Engine* e) {
         const TexData& t = shrink ? small : t0;
         MatParams mp = matParams(Mat(k));
         Material m;
-        m.albedo = tx.fromPixels(t.albedo.data(), t.w, t.h, 4, true);
-        m.orm = tx.fromPixels(t.orm.data(), t.w, t.h, 4, false);
-        m.normal = t.normal.empty() ? tx.flatNormal() : tx.fromPixels(t.normal.data(), t.w, t.h, 4, false);
+        // celular: ETC2, guardado comprimido (a versão muda a cada compilação: código novo = texturas novas)
+        const std::string nomeMat = "material:" + std::to_string(k);
+        const std::string chaveMat = nomeMat + ":" + std::to_string(t.w) + "x" + std::to_string(t.h);
+        const std::string versao = "@proc" + std::to_string(proceduralTextureVersion());
+        tx.rotulo = nomeMat + ":cor";
+        m.albedo = tx.doCache(chaveMat + ":cor", versao, true);
+        if (!m.albedo) m.albedo = tx.fromPixels(t.albedo.data(), t.w, t.h, 4, true, 0, chaveMat + ":cor", versao);
+        tx.rotulo = nomeMat + ":orm";
+        m.orm = tx.doCache(chaveMat + ":orm", versao, false);
+        if (!m.orm) m.orm = tx.fromPixels(t.orm.data(), t.w, t.h, 4, false, 0, chaveMat + ":orm", versao);
+        tx.rotulo = nomeMat + ":normal";
+        m.normal = tx.flatNormal();
+        if (!t.normal.empty() && !e->renderer.leve) {  // Leve: o shader não lê relevo (a água pega o dela logo abaixo)
+            m.normal = tx.doCache(chaveMat + ":normal", versao, false);
+            if (!m.normal) m.normal = tx.fromPixels(t.normal.data(), t.w, t.h, 4, false, 0, chaveMat + ":normal", versao);
+        }
         m.emissive = tx.white();
         m.roughness = mp.roughness; m.metallic = mp.metallic; m.mode = mp.mode; m.doubleSided = mp.doubleSided;
         if (Mat(k) == Mat::Water) {
             // água padrão: oceano animado (shader "ocean"); as ondas vêm de waternormals.jpg, junto dos shaders
             int w, h, comp;
             std::string path = e->renderer.shaderDir() + "/waternormals.jpg";
-            if (unsigned char* px = stbi_load(path.c_str(), &w, &h, &comp, 4)) {
-                m.normal = tx.fromPixels(px, w, h, 4, false);
+            tx.rotulo = "agua:normal";
+            if (GLuint pronta = tx.doCache("agua:normal", path, false)) m.normal = pronta;
+            else if (unsigned char* px = stbi_load(path.c_str(), &w, &h, &comp, 4)) {
+                tx.rotulo = "agua:normal";
+                m.normal = tx.fromPixels(px, w, h, 4, false, 0, "agua:normal", path);
                 stbi_image_free(px);
             }
             m.mode = 2;

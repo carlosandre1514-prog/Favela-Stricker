@@ -170,49 +170,23 @@ bool loadGltf(const char* path, LoadContext& ctx, LoadedModel& out) {
     baseDir = baseDir.substr(0, baseDir.find_last_of("/\\") == std::string::npos ? 0 : baseDir.find_last_of("/\\"));
     tinygltf::Model model;
     std::string err, warn;
-    // Imagem dentro do .glb que já virou textura (o mesmo arquivo aberto de novo: a versão de longe das armas, o
-    // próximo lutador com a mesma roupa): não decodifica de novo; texOf pega a textura pronta pelo nome
-    // Imagens das armas e roupas: decodificar o JPEG e reduzir ao tamanho do nível é a parte mais demorada do
-    // carregamento; a imagem já reduzida fica guardada no celular (CacheDisco) e nas próximas vezes só é lida.
+    // Imagens: o loader só guarda os bytes do arquivo (JPEG/PNG); quem decide se abre é o texOf, que já sabe para
+    // que é a imagem (cor ou dados, mapa de relevo) e o tamanho do nível. Assim:
+    // - imagem que já virou textura (o mesmo arquivo aberto de novo: a versão de longe das armas, o próximo
+    //   lutador com a mesma roupa) nem é guardada; texOf pega a textura pronta pelo nome
+    // - celular: a textura comprimida (ETC2) já guardada no aparelho vai direto para a placa, sem abrir o JPEG
+    // - mapa de relevo no gráfico Leve (o shader do Leve não lê) nem é aberto
+    std::map<int, std::vector<uint8_t>> codificadas;  // imagem -> bytes do arquivo
     {
         TextureManager& tm = TextureManager::instance();
         const std::string arquivo = path;
-        // "_alta" (a versão detalhada da arma na mão do jogador, skins da Meshy): textura no tamanho original
-        const int limite = tm.limitePara(path);
-        loader.SetImageLoader([&tm, arquivo, limite](tinygltf::Image* im, const int idx, std::string* e, std::string* w, int rw, int rh,
-                                                     const unsigned char* bytes, int size, void* ud) {
-            const std::string nome = arquivo + "#img" + std::to_string(idx);
-            if (!im->uri.empty()) return tinygltf::LoadImageData(im, idx, e, w, rw, rh, bytes, size, ud);
-            if (tm.named(nome + "#s") || tm.named(nome + "#l")) {
-                im->width = im->height = im->component = 0;
-                im->image.clear();
-                return true;
-            }
-            CacheDisco& cache = CacheDisco::instance();
-            const std::string chave = nome + "#" + std::to_string(limite);
-            std::vector<uint8_t> dados;
-            if (cache.ler(chave, arquivo, dados) && dados.size() > 12) {
-                int32_t cab[3];
-                std::memcpy(cab, dados.data(), sizeof(cab));
-                if (cab[0] > 0 && cab[1] > 0 && cab[2] > 0 && size_t(cab[0]) * cab[1] * cab[2] + 12 == dados.size()) {
-                    im->width = cab[0]; im->height = cab[1]; im->component = cab[2];
-                    im->bits = 8; im->pixel_type = TINYGLTF_COMPONENT_TYPE_UNSIGNED_BYTE;
-                    im->image.assign(dados.begin() + 12, dados.end());
-                    return true;
-                }
-            }
-            if (!tinygltf::LoadImageData(im, idx, e, w, rw, rh, bytes, size, ud)) return false;
-            if (im->image.empty() || im->bits != 8 || im->component <= 0) return true;
-            int iw = im->width, ih = im->height;
-            TextureManager::reduzirAte(im->image, iw, ih, im->component, limite);
-            im->width = iw; im->height = ih;
-            if (cache.ligado()) {
-                std::vector<uint8_t> out(12 + im->image.size());
-                const int32_t cab[3] = {iw, ih, im->component};
-                std::memcpy(out.data(), cab, sizeof(cab));
-                std::memcpy(out.data() + 12, im->image.data(), im->image.size());
-                cache.gravar(chave, arquivo, out.data(), out.size());
-            }
+        loader.SetImageLoader([&tm, &codificadas, arquivo, baseDir](tinygltf::Image* im, const int idx, std::string*, std::string*, int, int,
+                                                                    const unsigned char* bytes, int size, void*) {
+            const std::string nome = im->uri.empty() ? arquivo + "#img" + std::to_string(idx) : baseDir + "/" + im->uri;
+            im->width = im->height = im->component = 0;
+            im->image.clear();
+            if (tm.named(nome + "#s") || tm.named(nome + "#l")) return true;
+            if (bytes && size > 0) codificadas[idx].assign(bytes, bytes + size);
             return true;
         }, nullptr);
     }
@@ -236,17 +210,30 @@ bool loadGltf(const char* path, LoadContext& ctx, LoadedModel& out) {
         const auto& im = model.images[src];
         // imagem externa: a mesma do disco é enviada uma vez só, mesmo entre arquivos diferentes
         // imagem dentro do .glb: a mesma do mesmo arquivo também (10 lutadores com a mesma roupa = 1 textura)
-        std::string named = (im.uri.empty() ? std::string(path) + "#img" + std::to_string(src) : baseDir + "/" + im.uri) + (srgb ? "#s" : "#l");
-        if (GLuint id = named.empty() ? 0 : tex.named(named)) return texCache[key] = id;
-        if (im.image.empty() && im.uri.empty()) {  // não decodificada (já existia): usa a outra versão (cor/linear)
-            const std::string outra = named.substr(0, named.size() - 2) + (srgb ? "#l" : "#s");
-            if (GLuint id = tex.named(outra)) return texCache[key] = id;
+        const std::string base = im.uri.empty() ? std::string(path) + "#img" + std::to_string(src) : baseDir + "/" + im.uri;
+        const std::string named = base + (srgb ? "#s" : "#l");
+        if (GLuint id = tex.named(named)) return texCache[key] = id;
+        auto cod = codificadas.find(src);
+        if (cod == codificadas.end() || cod->second.empty()) {  // já existia: usa a outra versão (cor/linear)
+            if (GLuint id = tex.named(base + (srgb ? "#l" : "#s"))) return texCache[key] = id;
+            return texCache[key] = fallback;
         }
-        GLuint id = im.image.empty() ? fallback : tex.fromPixels(im.image.data(), im.width, im.height, im.component, srgb,
-                                                                 personagem ? (std::strstr(path, "_alta.") ? 0 : tex.charMax) : tex.limitePara(path));
-        if (!named.empty() && !im.image.empty()) tex.setNamed(named, id);
-        texCache[key] = id;
-        return id;
+        const int limite = personagem ? (std::strstr(path, "_alta.") ? 0 : tex.charMax) : tex.limitePara(path);
+        const std::string chaveCache = base + "#" + std::to_string(limite);
+        const std::string origem = im.uri.empty() ? std::string(path) : base;
+        tex.rotulo = named;
+        GLuint id = tex.doCache(chaveCache, origem, srgb);  // celular: comprimida e guardada da outra vez
+        if (!id) {
+            int w = 0, h = 0, comp = 0;
+            if (unsigned char* px = stbi_load_from_memory(cod->second.data(), int(cod->second.size()), &w, &h, &comp, 0)) {
+                tex.rotulo = named;
+                id = tex.fromPixels(px, w, h, comp, srgb, limite, chaveCache, origem);
+                stbi_image_free(px);
+            }
+        }
+        if (!id) return texCache[key] = fallback;
+        tex.setNamed(named, id);
+        return texCache[key] = id;
     };
     for (const auto& gm : model.materials) {
         Material m;
@@ -257,7 +244,8 @@ bool loadGltf(const char* path, LoadContext& ctx, LoadedModel& out) {
         m.metallic = float(pbr.metallicFactor);
         m.emissive_factor = glm::vec3(gm.emissiveFactor[0], gm.emissiveFactor[1], gm.emissiveFactor[2]);
         m.albedo = texOf(pbr.baseColorTexture.index, true, tex.white());
-        m.normal = texOf(gm.normalTexture.index, false, tex.flatNormal());
+        // gráfico Leve: o shader não lê mapa de relevo (nem abre a imagem)
+        m.normal = renderer.leve ? tex.flatNormal() : texOf(gm.normalTexture.index, false, tex.flatNormal());
         m.orm = texOf(pbr.metallicRoughnessTexture.index, false, tex.white());
         m.emissive = texOf(gm.emissiveTexture.index, true, tex.white());
         if (gm.occlusionTexture.index >= 0) {

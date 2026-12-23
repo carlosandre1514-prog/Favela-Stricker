@@ -87,6 +87,8 @@ void applyQualityLevel(Engine* e, int nivel, bool texturaAvancada) {
 Engine* engine_create(const char* shader_dir) {
     eng::CacheDisco::instance().configurar(std::string(shader_dir ? shader_dir : "") + "/cache");  // armas já prontas guardadas
     eng::TextureManager::instance().forgetAll();  // contexto GL novo: ids antigos não valem
+    // texturas em ETC2 (1/8 da memória de vídeo): o celular comprime na primeira vez e guarda (SEM_ETC2=1 desliga)
+    eng::TextureManager::instance().comprimir = eng::etc2Disponivel() && !std::getenv("SEM_ETC2");
     Engine* e = new Engine();
     // qualidade.txt: 0 = Leve, 1 = Padrão, 2 = Intermediária, 3 = Ultra (gravada pelo app antes de abrir)
     // segundo número (opcional): textura avançada 1 ligada (padrão) / 0 desligada

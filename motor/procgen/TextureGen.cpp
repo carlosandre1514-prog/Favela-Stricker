@@ -936,6 +936,7 @@ static uint32_t cacheKey() {
 #endif
     return h ^ uint32_t(int(Mat::Count) * 7919);
 }
+uint32_t proceduralTextureVersion() { return cacheKey(); }
 static bool loadCached(Mat m, TexData& t) {
     std::string path = cachePath(m);
     FILE* f = path.empty() ? nullptr : std::fopen(path.c_str(), "rb");

@@ -9,6 +9,8 @@ FetchContent_Declare(glm GIT_REPOSITORY https://github.com/g-truc/glm.git GIT_TA
 FetchContent_Declare(tinygltf GIT_REPOSITORY https://github.com/syoyo/tinygltf.git GIT_TAG v2.9.3)
 FetchContent_Declare(bullet GIT_REPOSITORY https://github.com/bulletphysics/bullet3.git GIT_TAG 3.25)
 FetchContent_Declare(ufbx GIT_REPOSITORY https://github.com/ufbx/ufbx.git GIT_TAG v0.21.5)
+# compressor ETC2 das texturas no celular (só os fontes da compressão; o site não usa)
+FetchContent_Declare(etcpak GIT_REPOSITORY https://github.com/wolfpld/etcpak.git GIT_TAG 2.1)
 
 set(TINYGLTF_HEADER_ONLY ON CACHE BOOL "" FORCE)
 set(TINYGLTF_BUILD_LOADER_EXAMPLE OFF CACHE BOOL "" FORCE)
@@ -33,6 +35,7 @@ add_library(motor STATIC
   render/Effects.cpp
   assets/GltfLoader.cpp
   assets/FbxLoader.cpp
+  assets/Etc2.cpp
   scene/Humanoid.cpp
   ${ufbx_SOURCE_DIR}/ufbx.c
   procgen/TextureGen.cpp
@@ -61,6 +64,16 @@ target_include_directories(motor PUBLIC
   ${ufbx_SOURCE_DIR}
   ${bullet_SOURCE_DIR}/src)
 target_link_libraries(motor PUBLIC BulletDynamics BulletCollision LinearMath)
+# Texturas ETC2 (Android e PC): o etcpak comprime no próprio aparelho na primeira vez (assets/Etc2.cpp)
+if(NOT EMSCRIPTEN)
+  FetchContent_GetProperties(etcpak)
+  if(NOT etcpak_POPULATED)
+    FetchContent_Populate(etcpak)  # só os fontes (o CMake deles monta o programa de linha de comando)
+  endif()
+  target_sources(motor PRIVATE ${etcpak_SOURCE_DIR}/ProcessRGB.cpp ${etcpak_SOURCE_DIR}/Tables.cpp ${etcpak_SOURCE_DIR}/Dither.cpp)
+  target_include_directories(motor PRIVATE ${etcpak_SOURCE_DIR})
+  target_compile_definitions(motor PRIVATE MOTOR_ETC2=1)
+endif()
 if(ANDROID)
   target_link_libraries(motor PUBLIC GLESv3 EGL android log)
 else()

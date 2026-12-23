@@ -255,13 +255,19 @@ void applyMaterialTo(Engine* e, GameObject& g, bool subtree, const json& spec) {
             // a mesma imagem já enviada (skin de arma a cada renascer) não ocupa memória de novo
             const std::string chave = file + (srgb ? "#s" : "#l");
             GLuint t = tm.named(chave);
+            if (t) return t;
+            const int limite = tm.limitePara(file);  // _alta/_hd: original; personagens e armas: o limite deles
+            const std::string chaveCache = file + "#" + std::to_string(limite);
+            tm.rotulo = chave;
+            t = tm.doCache(chaveCache, file, srgb);  // celular: já comprimida da outra vez (nem abre o JPEG)
             int w, h, comp;
             unsigned char* px = t ? nullptr : stbi_load(file.c_str(), &w, &h, &comp, 4);
             if (px) {
-                t = tm.fromPixels(px, w, h, 4, srgb, tm.limitePara(file));  // _alta/_hd: original; personagens e armas: o limite deles
-                tm.setNamed(chave, t);
+                tm.rotulo = chave;
+                t = tm.fromPixels(px, w, h, 4, srgb, limite, chaveCache, file);
                 stbi_image_free(px);
             }
+            if (t) tm.setNamed(chave, t);
             return t;
         };
         GLuint tex = carregar(it->get<std::string>(), true);
@@ -357,7 +363,7 @@ void applyMaterialTo(Engine* e, GameObject& g, bool subtree, const json& spec) {
                 }
                 copy.albedoFactor = glm::vec4(1.f);
                 copy.mode = 0;
-                if (auto nm = spec.find("textura_normal"); nm != spec.end() && nm->is_string())
+                if (auto nm = spec.find("textura_normal"); nm != spec.end() && nm->is_string() && !e->renderer.leve)  // Leve não lê relevo
                     if (GLuint nt = carregar(nm->get<std::string>(), false)) copy.normal = nt;
                 if (emiP) {
                     copy.emissive = emiP;
@@ -884,7 +890,8 @@ int createFromSpecJson(Engine* e, const std::string& specJson, std::string* err)
             if (!tex) {
                 unsigned char* px = stbi_load(file.c_str(), &w, &h, &comp, 4);
                 if (!px) return fail("não consegui abrir a imagem: " + file);
-                tex = TextureManager::instance().fromPixels(px, w, h, 4, true);
+                TextureManager::instance().rotulo = "img:" + file;
+                tex = TextureManager::instance().fromPixels(px, w, h, 4, true, 0, "img:" + file, file);
                 stbi_image_free(px);
                 TextureManager::instance().setNamed("img:" + file, tex);
                 TextureManager::instance().setNamed("img:" + file + ":aspecto", GLuint(std::lround(float(w) / std::max(h, 1) * 1000.f)));

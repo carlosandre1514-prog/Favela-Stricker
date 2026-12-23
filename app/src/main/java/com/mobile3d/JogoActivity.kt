@@ -144,12 +144,13 @@ class JogoActivity : Activity() {
     @SuppressLint("SetJavaScriptEnabled")
     private fun montar(dirMotor: String) {
         // 1ª vez: o nível gráfico vem da memória do celular (ex.: Galaxy A14 com 4 GB começa no Leve)
-        if (!prefs.contains("nivel")) {
-            val mi = android.app.ActivityManager.MemoryInfo()
-            (getSystemService(ACTIVITY_SERVICE) as android.app.ActivityManager).getMemoryInfo(mi)
-            val gb = mi.totalMem / 1_000_000_000.0
-            prefs.edit().putInt("nivel", if (gb < 4.5) 0 else if (gb < 6.5) 1 else 2).apply()
-        }
+        val mi = android.app.ActivityManager.MemoryInfo()
+        (getSystemService(ACTIVITY_SERVICE) as android.app.ActivityManager).getMemoryInfo(mi)
+        val gb = mi.totalMem / 1_000_000_000.0
+        if (!prefs.contains("nivel")) prefs.edit().putInt("nivel", if (gb < 4.5) 0 else if (gb < 6.5) 1 else 2).apply()
+        // textura avançada: em celular de até 4 GB começa desligada (personagens e armas seguem o gráfico escolhido:
+        // no Leve são 1/4 dos triângulos dos personagens e bem menos memória). Quem quiser liga nas Configurações
+        if (!prefs.contains("avancada")) prefs.edit().putBoolean("avancada", gb >= 4.5).apply()
         try { File(dirMotor, "qualidade.txt").writeText(textoQualidade()) } catch (_: Exception) {}
         diag.fase = "abrindo o motor (gráficos ${NOMES_NIVEL[nivelGrafico()]})"
 
@@ -364,7 +365,8 @@ class JogoActivity : Activity() {
         runOnUiThread { recreate() }
     }
 
-    // textura avançada (ligada por padrão): personagens e armas no máximo em qualquer nível; o nível fica para o mapa
+    // textura avançada (ligada por padrão; desligada em celular de até 4 GB): personagens e armas no máximo em
+    // qualquer nível; o nível fica para o mapa
     fun texturaAvancada() = prefs.getBoolean("avancada", true)
     fun mudarTexturaAvancada(on: Boolean) {
         prefs.edit().putBoolean("avancada", on).apply()

@@ -5,8 +5,11 @@
 #else
 #include <GLES3/gl32.h>
 #endif
+#include "assets/CacheDisco.h"
+#include "assets/Etc2.h"
 #include <algorithm>
 #include <cstdint>
+#include <cstdlib>
 #include <cstring>
 #include <cstdio>
 #include <map>
@@ -26,13 +29,37 @@ public:
 
     // Pixels 8 bits/canal já decodificados (ex.: do tinygltf). comp = 1..4 canais.
     // limite > 0: imagens maiores são reduzidas pela metade até caber (modelos no celular: modelMax)
-    GLuint fromPixels(const uint8_t* pixels, int width, int height, int comp, bool srgb, int limite = 0) {
+    // comprimir (celular): vai como ETC2; com chaveCache, o resultado fica guardado (doCache acha da próxima vez)
+    // Mapa de dados (não cor) com todos os pixels iguais (relevo liso, ORM de um valor só): vira 1 pixel
+    GLuint fromPixels(const uint8_t* pixels, int width, int height, int comp, bool srgb, int limite = 0,
+                      const std::string& chaveCache = "", const std::string& origem = "") {
         if (!pixels || width <= 0 || height <= 0) return white();
         std::vector<uint8_t> menor;
         while (limite > 0 && std::max(width, height) > limite && width >= 2 && height >= 2) {
             menor = halve(pixels, width, height, comp);
             width /= 2; height /= 2;
             pixels = menor.data();
+        }
+        uint8_t cor[4];
+        const bool umaCor = !srgb && uniforme(pixels, width, height, comp, cor);
+        if (umaCor) { pixels = cor; width = height = 1; comp = 4; }
+        if (comprimir && etc2Disponivel() && (umaCor || std::min(width, height) >= 8)) {
+            Etc2Dados d;
+            if (etc2Comprimir(pixels, width, height, comp, d))
+                if (GLuint t = fromEtc2(d, srgb)) {
+                    if (!chaveCache.empty() && CacheDisco::instance().ligado()) {
+                        const std::vector<uint8_t> blob = etc2Guardar(d);
+                        CacheDisco::instance().gravar("etc2:" + chaveCache + (srgb ? "#s" : "#l"), origem, blob.data(), blob.size());
+                    }
+                    return t;
+                }
+        }
+        if (umaCor) {  // sem ETC2 (site): 1x1 comum
+            GLuint t = solid(cor[0], cor[1], cor[2], cor[3], false);
+            created_.push_back(t);
+            bytes += 4;
+            anotar(t, 1, 1, 4, false);
+            return t;
         }
         GLuint t = 0;
         glGenTextures(1, &t);
@@ -48,8 +75,57 @@ public:
         glGenerateMipmap(GL_TEXTURE_2D);
         setParams();
         created_.push_back(t);
-        bytes += size_t(width) * height * (comp == 3 ? 4 : comp) * 4 / 3;
+        const size_t b = size_t(width) * height * (comp == 3 ? 4 : comp) * 4 / 3;
+        bytes += b;
+        anotar(t, width, height, b, false);
         return t;
+    }
+
+    // Textura comprimida já guardada no celular (CacheDisco), pela mesma chave e origem de fromPixels: nem abre a
+    // imagem. 0 = não tem (ou o motor não comprime: site)
+    GLuint doCache(const std::string& chaveCache, const std::string& origem, bool srgb) {
+        if (!comprimir || !etc2Disponivel() || !CacheDisco::instance().ligado() || chaveCache.empty()) return 0;
+        std::vector<uint8_t> blob;
+        if (!CacheDisco::instance().ler("etc2:" + chaveCache + (srgb ? "#s" : "#l"), origem, blob)) return 0;
+        Etc2Dados d;
+        if (!etc2Ler(blob.data(), blob.size(), d)) return 0;
+        return fromEtc2(d, srgb);
+    }
+
+    // envia os níveis ETC2 (0 se a placa recusar: quem chamou manda descomprimida)
+    GLuint fromEtc2(const Etc2Dados& d, bool srgb) {
+        if (d.niveis <= 0 || d.tamanhos.size() != size_t(d.niveis)) return 0;
+        const GLenum fmt = d.alfa ? (srgb ? GL_COMPRESSED_SRGB8_ALPHA8_ETC2_EAC : GL_COMPRESSED_RGBA8_ETC2_EAC)
+                                  : (srgb ? GL_COMPRESSED_SRGB8_ETC2 : GL_COMPRESSED_RGB8_ETC2);
+        while (glGetError() != GL_NO_ERROR) {}
+        GLuint t = 0;
+        glGenTextures(1, &t);
+        glBindTexture(GL_TEXTURE_2D, t);
+        glTexStorage2D(GL_TEXTURE_2D, d.niveis, fmt, d.w, d.h);
+        size_t off = 0;
+        int lw = d.w, lh = d.h;
+        for (int l = 0; l < d.niveis; ++l) {
+            glCompressedTexSubImage2D(GL_TEXTURE_2D, l, 0, 0, lw, lh, fmt, GLsizei(d.tamanhos[size_t(l)]), d.dados.data() + off);
+            off += d.tamanhos[size_t(l)];
+            lw = std::max(1, lw / 2); lh = std::max(1, lh / 2);
+        }
+        if (glGetError() != GL_NO_ERROR) { glDeleteTextures(1, &t); return 0; }
+        setParams();
+        if (d.niveis == 1) glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+        created_.push_back(t);
+        bytes += d.dados.size();
+        anotar(t, d.w, d.h, d.dados.size(), true);
+        return t;
+    }
+    bool comprimir = false;  // texturas em ETC2 (ligado no celular e no PC; o site não tem o compressor)
+
+    // De onde veio cada textura (relatório do teste de memória): quem envia põe o nome em `rotulo` antes de enviar
+    std::string rotulo;
+    struct Info { GLuint id; int w, h; size_t bytes; std::string rotulo; bool comprimida; };
+    std::vector<Info> infos;
+    void anotar(GLuint t, int w, int h, size_t b, bool comprimida) {
+        infos.push_back({t, w, h, b, rotulo.empty() ? std::string("?") : rotulo, comprimida});
+        rotulo.clear();
     }
 
     // reduz pela metade até caber no limite (o mesmo que fromPixels faz), para guardar a imagem já no tamanho final
@@ -106,10 +182,11 @@ public:
         if (!created_.empty()) glDeleteTextures(GLsizei(created_.size()), created_.data());
         created_.clear();
         named_.clear();
+        infos.clear();
         bytes = 0;
     }
     // Contexto GL perdido/recriado: os ids antigos não valem mais
-    void forgetAll() { created_.clear(); named_.clear(); white_ = flat_ = 0; maxAniso_ = -1.f; }
+    void forgetAll() { created_.clear(); named_.clear(); infos.clear(); white_ = flat_ = 0; maxAniso_ = -1.f; }
 
     // Textura já enviada, pelo caminho do arquivo (modelos que dividem as mesmas imagens, ex.: o kit da cidade)
     GLuint named(const std::string& key) const { auto it = named_.find(key); return it == named_.end() ? 0 : it->second; }
@@ -121,6 +198,30 @@ public:
     }
 
 private:
+    // quase todos os pixels da mesma cor (até 1 em 2000 diferente, ruído do JPEG): cor = a de quase todos
+    static bool uniforme(const uint8_t* px, int w, int h, int comp, uint8_t cor[4]) {
+        const size_t n = size_t(w) * h;
+        if (n < 256 || comp < 1 || comp > 4) return false;
+        // amostra (umas mil): a maioria das texturas tem variação e sai aqui
+        const size_t passo = std::max<size_t>(1, n / 997);
+        uint16_t hist[4][256] = {};
+        for (size_t i = 0; i < n; i += passo)
+            for (int c = 0; c < comp; ++c) ++hist[c][px[i * comp + c]];
+        for (int c = 0; c < comp; ++c) cor[c] = uint8_t(std::max_element(hist[c], hist[c] + 256) - hist[c]);
+        auto fora = [&](size_t i) {
+            for (int c = 0; c < comp; ++c) if (std::abs(int(px[i * comp + c]) - int(cor[c])) > 8) return true;
+            return false;
+        };
+        int foraAmostra = 0;
+        for (size_t i = 0; i < n; i += passo) if (fora(i) && ++foraAmostra > 2) return false;
+        const size_t maxFora = n / 2000;
+        size_t nFora = 0;
+        for (size_t i = 0; i < n; ++i) if (fora(i) && ++nFora > maxFora) return false;
+        if (comp < 4) cor[3] = 255;
+        if (comp < 3) cor[2] = 0;
+        if (comp < 2) cor[1] = 0;
+        return true;
+    }
     static std::vector<uint8_t> halve(const uint8_t* px, int w, int h, int comp) {
         const int w2 = w / 2, h2 = h / 2;
         std::vector<uint8_t> out(size_t(w2) * h2 * comp);
