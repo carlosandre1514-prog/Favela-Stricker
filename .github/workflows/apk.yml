@@ -63,7 +63,7 @@ jobs:
         run: SO_RESOLUCAO=1 ./build/favela_testes shaders saida
       - name: Poste aceso perto de quem está longe na tela (noite, gráfico Leve)
         run: SO_POSTE=1 NIVEL=0 ./build/favela_testes shaders saida
-      - name: Sons (passos no chão certo, tiro e recarga de cada arma)
+      - name: Sons (os de antes da 0.86; todo som pedido existe)
         run: SO_SONS=1 ./build/favela_testes shaders saida
       - name: Caixa de munição e kit médico (modelos 3D)
         run: SO_ITENS=1 NIVEL=0 ./build/favela_testes shaders saida

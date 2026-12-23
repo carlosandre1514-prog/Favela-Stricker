@@ -165,7 +165,6 @@ function tocarSom(nome, vol, pan) {
     const src = a.createBufferSource();
     src.buffer = b;
     if (nome.startsWith('tiro')) src.playbackRate.value = 0.94 + Math.random() * 0.12;
-    else if (nome.startsWith('passo')) src.playbackRate.value = 0.9 + Math.random() * 0.2;
     const g = a.createGain();
     g.gain.value = Math.min(1, vol * volumeSons);
     const p = a.createStereoPanner ? a.createStereoPanner() : null;

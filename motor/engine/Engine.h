@@ -56,7 +56,6 @@ struct CharacterInfo {
     int ammo = 30;             // balas no pente (fuzil/escopeta/sniper do jogador)
     float reloadTimer = 0.f;   // > 0: recarregando (não atira)
     bool dying = false;        // tocando a animação de morte
-    float passoDist = 0.f;     // chão andado desde o último passo (som dos passos)
     // mão esquerda na arma (armas longas): ponto do guarda-mão no espaço da arma e peso do IK (0..1)
     bool hasSupport = false;
     glm::vec3 support{0.f};
@@ -300,7 +299,6 @@ struct Engine {
     std::vector<SoundEvent> sounds;
     std::string soundText;
     std::vector<glm::vec3> mapLamps;     // postes do mapa
-    std::function<int(float, float)> superficie;  // chão do mapa em (x, z): 0 concreto, 1 terra, 2 grama (passos)
     std::vector<LightObject> lightObjects;
     std::vector<DoorRT> doors;
     std::vector<Opening> openings;  // máx. Renderer::kMaxCuts ativas
@@ -421,8 +419,6 @@ void drawEffectsOverlay(Engine* e, const glm::mat4& vp, bool editor);
 // ---- personagens: movimento compartilhado por jogador e inimigos (Engine.cpp)
 bool driveCharacter(Engine* e, CharacterInfo& c, glm::vec3 move, float speed, bool jump, float dt, glm::vec3 face = glm::vec3(0.f));
 void animateCharacter(CharacterInfo& c, const glm::quat& rot, glm::vec3 vel, bool grounded, bool airborne);  // animação pela velocidade
-void passos(Engine* e, CharacterInfo& c, glm::vec3 pe, glm::vec3 vel, bool chao, float dt);  // som dos passos (pela distância andada)
-const char* somRecarga(const CharacterInfo& c);  // recarga da arma na mão (cada fuzil tem a sua)
 void deleteObject(Engine* e, Scene::Handle h);
 
 // Atualiza as caixas das aberturas no renderizador e na física (antes de desenhar)

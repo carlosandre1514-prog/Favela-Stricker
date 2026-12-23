@@ -16,6 +16,7 @@
 #include <cstdlib>
 #include <cmath>
 #include <cstring>
+#include <filesystem>
 #include <map>
 #include <string>
 #include <vector>
@@ -2102,17 +2103,17 @@ int main(int argc, char** argv) {
         std::printf(g_fail ? "FALHOU\n" : "OK\n");
         return g_fail ? 1 : 0;
     }
-    // Sons da partida (SO_SONS=1): o jogador corre e anda (passos no chão certo), atira com cada arma (o som de cada
-    // uma) e recarrega (a recarga de cada uma). Conta o que o motor pediu para tocar.
+    // Sons da partida (SO_SONS=1): os sons de antes da 0.86 (o jogador pediu para voltar): correndo e andando não há
+    // som de passo; a M4A1 e a Sub 9mm tocam o tiro da M4; a recarga é a mesma para todas. E todo som que o motor
+    // pede existe na pasta de sons (nenhum fica mudo por falta do arquivo).
     if (std::getenv("SO_SONS")) {
-        using nlohmann::json;
         std::map<std::string, int> cont;
         auto colher = [&]() {
             std::string t = engine_poll_sounds(e);
             for (size_t a = 0; a < t.size();) {
                 size_t b = t.find('\n', a); if (b == std::string::npos) b = t.size();
                 std::string l = t.substr(a, b - a);
-                ++cont[l.substr(0, l.find('\t'))];
+                if (!l.empty()) ++cont[l.substr(0, l.find('\t'))];
                 a = b + 1;
             }
         };
@@ -2123,18 +2124,12 @@ int main(int argc, char** argv) {
         engine_set_first_person(e, 1);
         engine_set_play(e, 1);
         quadros(20);
-        cont.clear();
         for (int k = 0; k < 240; ++k) {  // corre 4 s e anda 4 s, virando devagar (não fica preso numa parede)
             engine_player_input(e, std::sin(k * 0.025f) * 0.6f, 1.f, k < 120 ? 1 : 0);
             quadros(1);
         }
         engine_player_input(e, 0.f, 0.f, 0);
         quadros(10);
-        int passos = 0;
-        for (auto& [n, q] : cont) if (n.rfind("passo_", 0) == 0) { passos += q; std::printf("  %s: %d\n", n.c_str(), q); }
-        std::printf("  passos em 8 s: %d\n", passos);
-        if (passos < 12) { std::printf("  [ERRO] quase não há passos\n"); ++g_fail; }
-        cont.clear();
         for (int k = 0; k < 12; ++k) { engine_player_fire(e); quadros(3); }
         engine_player_reload(e);
         quadros(60);
@@ -2143,10 +2138,19 @@ int main(int argc, char** argv) {
         for (int k = 0; k < 12; ++k) { engine_player_fire(e); quadros(3); }
         engine_player_reload(e);
         quadros(60);
-        for (auto& [n, q] : cont) if (n.rfind("passo_", 0) != 0) std::printf("  %s: %d\n", n.c_str(), q);
-        if (!cont["tiro_m4"]) { std::printf("  [ERRO] a M4A1 sem o som dela\n"); ++g_fail; }
-        if (!cont["tiro_smg"]) { std::printf("  [ERRO] a Sub 9mm sem o som dela\n"); ++g_fail; }
-        if (!cont["recarga_m4"] || !cont["recarga_smg"]) { std::printf("  [ERRO] recarga sem o som da arma\n"); ++g_fail; }
+        for (auto& [n, q] : cont) {
+            std::printf("  %s: %d\n", n.c_str(), q);
+            if (n.rfind("passo", 0) == 0) { std::printf("  [ERRO] som de passo (antes não tinha)\n"); ++g_fail; }
+            // (de longe: "<nome>_longe" se existir, senão o próprio <nome>, como no SoundManager e no site)
+            auto existe = [](const std::string& b) { return std::filesystem::exists(b + ".wav") || std::filesystem::exists(b + ".ogg"); };
+            const std::string base = "app/src/main/assets/sons/" + n;
+            const bool longe = n.size() > 6 && n.compare(n.size() - 6, 6, "_longe") == 0;
+            if (!existe(base) && !(longe && existe(base.substr(0, base.size() - 6)))) {
+                std::printf("  [ERRO] o arquivo do som %s não existe\n", n.c_str()); ++g_fail;
+            }
+        }
+        if (cont["tiro_m4"] < 20) { std::printf("  [ERRO] M4A1 e Sub 9mm deviam tocar o tiro da M4 (%d)\n", cont["tiro_m4"]); ++g_fail; }
+        if (cont["recarga"] < 2) { std::printf("  [ERRO] a recarga devia ser o som único de antes (%d)\n", cont["recarga"]); ++g_fail; }
         engine_set_play(e, 0);
         engine_destroy(e);
         std::printf(g_fail ? "FALHOU\n" : "OK\n");

@@ -6,8 +6,7 @@ import android.media.MediaPlayer
 import android.media.SoundPool
 import kotlin.random.Random
 
-// Sons do jogo (assets/sons/*.wav, tools/gerar_sons.py): tiro e recarga de cada arma, passos (concreto, terra, grama),
-// kit médico, munição, impacto, golpes e trovão; a chuva em loop
+// Sons do jogo (assets/sons/*.wav): tiros de cada arma, recarga, impacto, golpes e trovão; a chuva em loop
 // (assets/sons/chuva.ogg, tools/gerar_chuva.py). O motor pede os sons (nativePollSounds) e diz quanto está chovendo
 // (nativeGetWeather).
 // A chuva toca num player só dela (MediaPlayer): no SoundPool ela dividia os 16 canais com os tiros e, numa rajada,
@@ -62,12 +61,9 @@ class SoundManager(context: Context) {
             val pan = (p[2].toFloatOrNull() ?: 0f).coerceIn(-1f, 1f)
             val l = vol * (if (pan > 0) 1f - pan * 0.7f else 1f)
             val r = vol * (if (pan < 0) 1f + pan * 0.7f else 1f)
-            // cada tiro (e cada passo) um pouco diferente, como na vida real
-            val rate = if (name.startsWith("tiro") || name.startsWith("golpe")) 0.94f + Random.nextFloat() * 0.12f
-                       else if (name.startsWith("passo")) 0.9f + Random.nextFloat() * 0.2f else 1f
-            // prioridade: tiro na frente; passo por último (numa rajada, o Android tira o canal do passo, nunca o do tiro)
-            val prio = if (name.startsWith("tiro")) 2 else if (name.startsWith("passo")) 0 else 1
-            pool.play(id, l, r, prio, 0, rate)
+            // cada tiro um pouco diferente (como na vida real)
+            val rate = if (name.startsWith("tiro") || name.startsWith("golpe")) 0.94f + Random.nextFloat() * 0.12f else 1f
+            pool.play(id, l, r, if (name.startsWith("tiro")) 2 else 1, 0, rate)
         }
     }
 

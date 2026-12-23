@@ -621,17 +621,6 @@ void genFavela(Engine* e, Rng& r, glm::vec3& spawn, float& spawnYaw) {
             town *= 1.f - m.x * m.y * (1.f - smooth01(1.3f, 1.4f, s));  // na grama, sem a dica de chão batido
             return glm::vec3(std::max(town, road), forest, 0.f);
         };
-        // o chão de cada ponto para o som dos passos: o mesmo que o shader pinta (concreto no alfa da cor; chão batido
-        // na dica vermelha = terra; grama e mata = grama)
-        e->superficie = [manchas](float x, float z) {
-            const float s = favelaEdge(x, z);
-            const glm::vec2 m = manchas(x, z);
-            if ((1.f - smooth01(1.36f, 1.46f, s)) * (1.f - m.x) > 0.5f) return 0;
-            float town = 1.f - smooth01(1.4f, 1.5f, s);
-            const float road = (1.f - smooth01(5.f, 7.f, std::abs(x))) * smooth01(50.f, 56.f, z);
-            town *= 1.f - m.x * m.y * (1.f - smooth01(1.3f, 1.4f, s));
-            return std::max(town, road) > 0.5f ? 1 : 2;
-        };
         terrainMesh(v, idx, -half, -half, 2 * half, res, H, &c.heights, &hint);  // (só as alturas da colisão, em 1,2 m)
         addHeightfield(e, c, -half, -half, 2 * half, res);
         // Desenho: 5x5 pedaços, cada um em 3 versões (completa perto, metade e um quarto dos triângulos longe).

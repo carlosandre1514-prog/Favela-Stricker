@@ -780,7 +780,6 @@ int createWeapon(Engine* e, int kind, int ch, const WeaponLook& look) {
             c.scope = f.find("m4colt") != std::string::npos;  // modelos com luneta
             c.shotSound = f.find("ak47") != std::string::npos ? "tiro_ak47"
                         : f.find("ak74") != std::string::npos ? "tiro_ak74"
-                        : f.find("smg") != std::string::npos ? "tiro_smg"  // Sub 9mm: o "pá" curto dela (antes tocava o da M4)
                         : f.find("m4") != std::string::npos ? "tiro_m4" : byKind[std::clamp(kind, 0, WK_Count - 1)];
         }
         // onde a mão esquerda segura: guarda-mão (ou a empunhadura frontal, se tiver)
@@ -2018,45 +2017,7 @@ bool driveCharacter(Engine* e, CharacterInfo& c, glm::vec3 move, float speed, bo
     // no ar: logo depois de pular (o chão ainda está perto do pé) ou longe do chão; caindo de degrau pequeno não conta
     c.airborne = c.jumpHold > 0.f || (!grounded && (c.wasAir || std::abs(float(vel.y())) > 1.5f));
     animateCharacter(c, go->transform.rotation, glm::vec3(nv.x(), nv.y(), nv.z()), grounded, c.airborne);
-    passos(e, c, go->transform.position, glm::vec3(vel.x(), 0.f, vel.z()), grounded && !c.airborne, dt);  // (a velocidade de verdade)
     return grounded;
-}
-
-// Passos: a cada passada (pela distância andada no chão) o som do chão embaixo do pé: concreto (ruas, lajes, escadas,
-// dentro das casas), terra ou grama (o mapa diz onde: superficie). Correndo mais alto, andando normal, agachado bem
-// baixinho. Só perto da câmera: de longe ninguém ouve (e a fila de sons é curta). O de cada robô e jogador sai de onde
-// ele está (dá para ouvir alguém chegando por trás).
-void passos(Engine* e, CharacterInfo& c, glm::vec3 pe, glm::vec3 v, bool chao, float dt) {
-    const float hs = std::sqrt(v.x * v.x + v.z * v.z);
-    if (!chao || c.dying || hs < 0.7f) { c.passoDist = std::min(c.passoDist, 0.45f); return; }  // parado: o 1º passo sai logo
-    const bool correndo = hs > 4.2f;
-    const float passada = correndo ? 1.9f : c.crouch ? 0.62f : 0.95f;  // metros por passo (6,5 m/s correndo: ~3,4 passos/s)
-    c.passoDist += hs * dt;
-    if (c.passoDist < passada) return;
-    c.passoDist = std::fmod(c.passoDist, passada);
-    const glm::vec3 d = pe - e->camera.position;
-    if (glm::dot(d, d) > 34.f * 34.f) return;
-    int sup = 0;
-    if (e->superficie) {  // no chão do mapa (não numa laje, escada ou casa): o que o mapa tem ali
-        glm::vec3 hit; GameObject* obj = nullptr; float fr = 1.f; bool terreno = false;
-        GameObject* go = e->scene.get(c.root);
-        const btCollisionObject* eu = go && go->rigidBody ? go->rigidBody->body : nullptr;
-        if (e->physics.raycastIgnoring(pe + glm::vec3(0.f, 0.4f, 0.f), pe - glm::vec3(0.f, 0.7f, 0.f), eu, hit, obj, fr, &terreno) && terreno)
-            sup = std::clamp(e->superficie(pe.x, pe.z), 0, 2);
-    }
-    static const char* kNome[3][3] = {{"passo_concreto_1", "passo_concreto_2", "passo_concreto_3"},
-                                      {"passo_terra_1", "passo_terra_2", "passo_terra_3"},
-                                      {"passo_grama_1", "passo_grama_2", "passo_grama_3"}};
-    const float ganho = correndo ? 0.5f : c.crouch ? 0.1f : 0.3f;
-    playSound(e, kNome[sup][e->fxRng.irange(0, 2)], pe, ganho);
-}
-
-// Recarga: cada arma com a dela (o pente de aço da AK, o "clic" e a mola da M4, o pente pequeno da Sub)
-const char* somRecarga(const CharacterInfo& c) {
-    if (c.shotSound == "tiro_m4") return "recarga_m4";
-    if (c.shotSound == "tiro_ak47") return "recarga_ak47";
-    if (c.shotSound == "tiro_smg") return "recarga_smg";
-    return "recarga";
 }
 
 void playDeath(CharacterInfo& c) {
@@ -2224,7 +2185,7 @@ void updatePlayer(Engine* e, float dt) {
         const AnimationClip* rc = c.anim && c.clipMap[CC_Reload] >= 0 ? c.anim->clipAt(c.clipMap[CC_Reload]) : nullptr;
         c.reloadTimer = c.weaponKind == WK_Pistol ? 1.3f : rc ? rc->duration / 1.4f : 2.f;
         e->aimInput = false;  // recarregando sai da mira e não volta sozinho depois
-        playSound(e, somRecarga(c), go->transform.position, 0.8f);
+        playSound(e, "recarga", go->transform.position, 0.8f);
         if (c.anim && c.clipMap[CC_Reload] >= 0 && c.weaponKind != WK_Pistol) c.anim->setClip(c.clipMap[CC_Reload]);
     };
     if (c.gunDmg > 0.f) {
@@ -2256,7 +2217,7 @@ void updatePlayer(Engine* e, float dt) {
                 const AnimationClip* rc = c.anim && c.clipMap[CC_Reload] >= 0 ? c.anim->clipAt(c.clipMap[CC_Reload]) : nullptr;
                 c.reloadTimer = rc ? rc->duration / 1.4f : 2.f;
                 e->aimInput = false;
-                playSound(e, somRecarga(c), go->transform.position, 0.8f);
+                playSound(e, "recarga", go->transform.position, 0.8f);
                 if (c.anim && c.clipMap[CC_Reload] >= 0) c.anim->setClip(c.clipMap[CC_Reload]);
                 e->game.message = "Recarregando...";
             }
