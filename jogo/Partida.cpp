@@ -22,12 +22,14 @@ bool sameHandle(Scene::Handle a, Scene::Handle b) { return a.index == b.index &&
 // ================= Polícia x Bandidos (partida de times) =================
 // Roupas da partida: os personagens da Meshy (shaders/kit/personagens/meshy, tools/preparar_personagem.py), com o
 // esqueleto e as animações do jogo (tools/modelo_do_rig.py + preparar_personagem_rig.py --mao-bloco). Polícia: BOPE e
-// Guardião Celestial; bandidos: Rei Sombrio e Cria da Quebrada. Todas gratuitas.
+// Guardião Celestial; bandidos: Rei Sombrio, Cria da Quebrada e Lobo da Madrugada (olhos que brilham no escuro:
+// lobo_emi.jpg). Todas gratuitas. Uma roupa nova entra no fim da lista do lado (o celular de outra pessoa com versão
+// mais velha, que não conhece o número, mostra a última que ele tem).
 struct SkinDef { const char* name; int price; const char* modelo; };
-const SkinDef kSkins[2][2] = {{{"BOPE", 0, "bope"}, {"Guardião Celestial", 0, "guardiao"}},
-                              {{"Rei Sombrio", 0, "rei_sombrio"}, {"Cria da Quebrada", 0, "cria"}}};
+const SkinDef kSkins[2][3] = {{{"BOPE", 0, "bope"}, {"Guardião Celestial", 0, "guardiao"}, {nullptr, 0, nullptr}},
+                              {{"Rei Sombrio", 0, "rei_sombrio"}, {"Cria da Quebrada", 0, "cria"}, {"Lobo da Madrugada", 0, "lobo"}}};
 // quantas roupas cada lado tem
-const int kSkinCount[2] = {2, 2};
+const int kSkinCount[2] = {2, 3};
 int clampSkin(int team, int skin) { return std::clamp(skin, 0, kSkinCount[std::clamp(team, 0, 1)] - 1); }
 
 // Aparência de um lutador: o modelo da roupa do lado, na altura do esqueleto dos modelos

@@ -286,7 +286,8 @@ void applyMaterialTo(Engine* e, GameObject& g, bool subtree, const json& spec) {
         GLuint orm = 0, emi = 0;
         if (auto o = spec.find("textura_orm"); o != spec.end() && o->is_string()) orm = carregar(o->get<std::string>(), false);
         else if (existe(base + "_orm.jpg")) orm = carregar(base + "_orm.jpg", false);
-        if (existe(base + "_emi.jpg")) emi = carregar(base + "_emi.jpg", true);
+        if (auto em = spec.find("textura_emi"); em != spec.end() && em->is_string()) emi = carregar(em->get<std::string>(), true);
+        else if (existe(base + "_emi.jpg")) emi = carregar(base + "_emi.jpg", true);
         float forcaEmi = 1.f;
         glm::vec4 aura(0.f);
         glm::vec3 raios(-1.f);
@@ -1134,6 +1135,8 @@ int createFromSpecJson(Engine* e, const std::string& specJson, std::string* err)
                     if (FILE* t = std::fopen(kitPath(e, "personagens/meshy/" + nome + "_hd.jpg").c_str(), "rb")) { std::fclose(t); pintura = base + "_hd.jpg"; }
                 json mat{{"textura", pintura}, {"textura_normal", base + "_normal.jpg"}};
                 if (FILE* t = std::fopen(kitPath(e, "personagens/meshy/" + nome + "_orm.jpg").c_str(), "rb")) { std::fclose(t); mat["textura_orm"] = base + "_orm.jpg"; }
+                // o que brilha no escuro (os olhos do lobo): <nome>_emi.jpg, o mesmo com a pintura normal ou a _hd
+                if (FILE* t = std::fopen(kitPath(e, "personagens/meshy/" + nome + "_emi.jpg").c_str(), "rb")) { std::fclose(t); mat["textura_emi"] = base + "_emi.jpg"; }
                 applyMaterialTo(e, *root, true, mat);
                 e->lastError.clear();
             }

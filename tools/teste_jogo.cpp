@@ -18,6 +18,7 @@
 #include <cstring>
 #include <filesystem>
 #include <map>
+#include <set>
 #include <string>
 #include <vector>
 #define STB_IMAGE_WRITE_IMPLEMENTATION
@@ -949,7 +950,7 @@ int main(int argc, char** argv) {
     if (std::getenv("SO_LOBBY")) {
         using nlohmann::json;
         eng::Engine* E = reinterpret_cast<eng::Engine*>(e);
-        static const char* keys[2][6] = {{"bope", "guardiao", "", "", "", ""}, {"rei_sombrio", "cria", "", "", "", ""}};
+        static const char* keys[2][6] = {{"bope", "guardiao", "", "", "", ""}, {"rei_sombrio", "cria", "lobo", "", "", ""}};
         const float cam[6] = {0.f, 1.0f, 0.f, std::getenv("CAM_YAW") ? float(std::atof(std::getenv("CAM_YAW"))) : -0.62f, 0.05f,
                               std::getenv("CAM_DIST") ? float(std::atof(std::getenv("CAM_DIST"))) : 2.4f};
         auto camera = [&] { engine_set_camera(e, cam[0], cam[1], cam[2], cam[3], cam[4], cam[5]); };
@@ -1048,11 +1049,11 @@ int main(int argc, char** argv) {
         std::printf(g_fail ? "FALHOU\n" : "OK\n");
         return g_fail ? 1 : 0;
     }
-    if (std::getenv("SO_RETRATOS_BLOCO")) {
+    if (std::getenv("SO_RETRATOS_BLOCO")) {  // HORA=21: à noite (o que brilha, como os olhos do lobo)
         using nlohmann::json;
-        static const char* keys[2][6] = {{"bope", "guardiao", "", "", "", ""}, {"rei_sombrio", "cria", "", "", "", ""}};
+        static const char* keys[2][6] = {{"bope", "guardiao", "", "", "", ""}, {"rei_sombrio", "cria", "lobo", "", "", ""}};
         engine_new_scene(e);
-        engine_set_time_of_day(e, 13.f);
+        engine_set_time_of_day(e, std::getenv("HORA") ? float(std::atof(std::getenv("HORA"))) : 13.f);
         engine_set_quality(e, 0);  // sem sombra no chão (o recorte pega só o boneco)
         engine_set_camera(e, 0.f, 0.95f, 0.f, 0.35f, 0.08f, 3.2f);
         frames(e, 3);
@@ -1267,10 +1268,12 @@ int main(int argc, char** argv) {
         const char* nomesV[5] = {"frente", "diag", "esq", "costas", "dir"};
         // PERTO=1: de perto, na altura dos ombros (mãos, pulsos e cotovelos na arma)
         const bool perto = std::getenv("PERTO") != nullptr;
+        std::set<std::string> feitas;  // (o número de uma roupa que o lado não tem volta a última dele: pula repetida)
         for (int time = 0; time < 2; ++time)
-            for (int roupa = 0; roupa < 2; ++roupa) {
+            for (int roupa = 0; roupa < 6; ++roupa) {
                 json look = json::parse(jogo_aparencia_roupa(time, roupa));
                 const std::string base = look.value("modelo", std::string("boneco"));
+                if (!feitas.insert(base).second) continue;
                 if (so && base != so) continue;
                 for (char nc : niveis) {
                     const int nivel = std::clamp(nc - '0', 0, 3);

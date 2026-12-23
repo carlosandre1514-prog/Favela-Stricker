@@ -6,7 +6,7 @@ Jogo de tiro em primeira pessoa **Polícia x Bandidos** no mapa da favela.
 - **Online:** jogadores contra jogadores, em salas com código (até 10 pessoas). A partida é ao vivo: os outros
   veem você andar, pular, agachar, mirar, atirar, recarregar e trocar de arma na hora. Tem chat de voz com o seu time.
 - **Login:** conta com e-mail e senha (ou convidado). Moedas e itens comprados ficam na conta.
-- **Personagens:** modelos da Meshy com o esqueleto e as animações do jogo (polícia: BOPE e Guardião Celestial; bandidos: Rei Sombrio e Cria da Quebrada), todos grátis.
+- **Personagens:** modelos da Meshy com o esqueleto e as animações do jogo (polícia: BOPE e Guardião Celestial; bandidos: Rei Sombrio, Cria da Quebrada e **Lobo da Madrugada**, com olhos vermelhos que brilham no escuro), todos grátis.
 - **Lojas:** armas se compram **na partida**, na base do time, com o $ dos abates. Skins de arma e roupas se compram
   no **mercado**, com moedas. Cada lado tem as suas roupas (polícia só farda, bandido só roupa de bandido);
   quantos quiserem podem usar a mesma.
@@ -66,8 +66,10 @@ Mecha Zero, com coronha longa, usa 0,92). Como compilar está no começo do arqu
 
 Personagem novo (vindo do rig da Meshy, em pose A): `tools/modelo_do_rig.py` monta o GLB a partir do modelo com
 esqueleto, `tools/preparar_personagem_rig.py ... --mao-bloco` (mãos de bloco, sem dedos) passa para o esqueleto do
-jogo, e depois a entrada em `kSkins` (`jogo/Partida.cpp`) e em `ROUPAS` (`web/conta.js`), o retrato
-(`SO_RETRATOS_BLOCO` + `tools/recortar_previas.py`) e as tiras do lobby.
+jogo, `tools/simplificar_personagem.cpp` faz as versões `_medio`, `_leve`, `_minimo` e `_longe`, e depois a entrada em
+`kSkins` (`jogo/Partida.cpp`, no fim da lista do lado) e em `ROUPAS` (`web/conta.js`), o retrato (`SO_RETRATOS_BLOCO` +
+`tools/recortar_previas.py`) e as tiras do lobby (`SO_LOBBY` + `tools/recortar_lobby.py`). O que brilha no escuro (os
+olhos do Lobo da Madrugada) vai em `<nome>_emi.jpg`, ao lado da pintura.
 
 ## Se o jogo fechar sozinho
 

@@ -18,6 +18,7 @@ const ROUPAS = [
   { key: 'guardiao', nome: 'Guardião Celestial', time: 0, i: 1, preco: 0, raridade: 'comum' },
   { key: 'rei_sombrio', nome: 'Rei Sombrio', time: 1, i: 0, preco: 0, raridade: 'comum' },
   { key: 'cria', nome: 'Cria da Quebrada', time: 1, i: 1, preco: 0, raridade: 'comum' },
+  { key: 'lobo', nome: 'Lobo da Madrugada', time: 1, i: 2, preco: 0, raridade: 'comum' },
 ];
 
 // Armas (compradas na partida com o $ dos abates). Os números são os do motor (Partida.cpp kGuns).
