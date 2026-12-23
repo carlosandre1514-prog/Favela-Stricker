@@ -165,6 +165,10 @@ struct GameState {
     std::vector<Scene::Handle> hidden;            // escondidos durante o Play (voltam no Stop)
     std::vector<RigidBody*> disabledBodies;
     std::string message;                          // aviso curto (ex.: "Vitória!")
+    // Nome em cima da cabeça (os colegas do time do jogador): o jogo preenche a cada quadro e o motor desenha por cima
+    // de tudo (drawNameTags), visto através das paredes. Quem não tem nome é inimigo.
+    struct NameTag { Scene::Handle root; std::string text; glm::vec3 color{0.33f, 0.95f, 0.45f}; };
+    std::vector<NameTag> nameTags;
 };
 struct Engine;
 // Jogo rodando por cima do motor (como os scripts de um jogo): o motor só avisa os momentos e o jogo decide.
@@ -176,6 +180,7 @@ struct GameModule {
     virtual void onPlayEnded(Engine*) {}                       // Stop: depois (objetos criados no Play já saíram)
     virtual bool onUpdate(Engine*, float) { return false; }    // true = o jogo cuidou das regras neste quadro
     virtual bool onDamage(Engine*, GameObject*, float) { return false; }  // true = o jogo cuidou do dano
+    virtual bool isAlly(Engine*, GameObject*) { return false; }  // colega do jogador: o tiro pega, mas não marca acerto
     virtual bool onInteract(Engine*) { return false; }         // botão de interagir (true = usado)
     virtual void onProjectLoaded(Engine*) {}                   // mapa/projeto aberto (pré-carregar o que precisar)
     virtual std::string statusText(Engine*) { return ""; }     // texto do objetivo ("" = o do motor)
@@ -415,6 +420,7 @@ void addFlash(Engine* e, const FxLight& l, float life);
 void updateEffects(Engine* e, float dt);
 int gatherLights(Engine* e, PointLight* out, int max);           // luzes da cena + luzes dos efeitos
 void drawEffectsOverlay(Engine* e, const glm::mat4& vp, bool editor);
+void drawNameTags(Engine* e, const glm::mat4& vp);  // nomes dos colegas em cima da cabeça (GameState::nameTags)
 
 // ---- personagens: movimento compartilhado por jogador e inimigos (Engine.cpp)
 bool driveCharacter(Engine* e, CharacterInfo& c, glm::vec3 move, float speed, bool jump, float dt, glm::vec3 face = glm::vec3(0.f));

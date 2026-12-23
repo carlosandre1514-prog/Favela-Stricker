@@ -55,7 +55,7 @@ struct Fighter {
     std::map<std::string, std::string> gunSkins;  // online: skins das armas de outra pessoa (arma -> skin)
     glm::vec3 lastPos{0.f}, goal{0.f};
 };
-struct ShopRT { Scene::Handle obj; int kind = 0; int team = 0; };  // kind 0 armas, 1 roupas
+struct ShopRT { Scene::Handle obj; int team = 0; };  // loja de armas da base (a de roupas saiu na 0.93: o personagem se escolhe no armário)
 struct TeamMatch {
     bool active = false;
     int modo = 0;                         // 0 Polícia x Bandidos (5 x 5), 1 Battle Royale Ressurgência
@@ -79,7 +79,7 @@ struct TeamMatch {
     int openShop = -1;                         // loja aberta pelo jogador
     int attacker = -1;                         // quem está atirando agora (crédito do abate)
     float feedTimer = 0.f;
-    // escolhas do jogador antes do Play (app do jogo): roupa (índice na lista do time) e arma principal
+    // escolhas do jogador antes do Play (app do jogo): roupa (número na lista de roupas) e arma principal
     int playerSkin = -1;
     std::string playerPrimary, playerSecondary;
     std::map<std::string, std::string> gunSkins;   // skin escolhida de cada arma do jogador
@@ -115,6 +115,7 @@ struct Partida : GameModule {
     void onPlayEnded(Engine* e) override;
     bool onUpdate(Engine* e, float dt) override;
     bool onDamage(Engine* e, GameObject* root, float dmg) override;
+    bool isAlly(Engine* e, GameObject* root) override;
     bool onInteract(Engine* e) override;
     void onProjectLoaded(Engine* e) override;
     std::string statusText(Engine* e) override;
@@ -126,10 +127,11 @@ TeamMatch& matchOf(Engine* e);  // a partida do jogo instalado
 // Partida de times: escolha do lado, lojas (o app mostra a lista e compra), caminhos dos robôs
 void teamChoose(Engine* e, int team);
 void teamMode(Engine* e, int modo);   // antes do Play: 0 Polícia x Bandidos, 1 Ressurgência
-// Antes do Play: lado, roupa (0..4 na lista do lado) e arma principal ("m4a1", "ak47"...; "" = a do projeto)
+// Antes do Play: lado, roupa (número na lista de roupas, a mesma para os dois lados) e arma principal ("m4a1",
+// "ak47"...; "" = a do projeto)
 void teamLoadout(Engine* e, int team, int skin, const std::string& primary, const std::string& secondary = "");
 bool teamSwapWeapon(Engine* e);     // troca rápida principal <-> segunda arma
-std::string teamSkinLook(int team, int skin);  // aparência do boneco da roupa (JSON)
+std::string teamSkinLook(int skin);  // aparência do boneco da roupa (JSON; número na lista de roupas)
 void teamGunSkin(Engine* e, const std::string& gun, const std::string& skin);
 void teamWarmup(Engine* e, float segundos);       // antes do Play: duração do aquecimento; na partida: encurta (0 = já vale)
 bool teamEquip(Engine* e, const std::string& gun); // aquecimento: troca a arma principal do jogador  // skin da arma do jogador ("" = padrão)

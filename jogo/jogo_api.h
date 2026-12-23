@@ -10,11 +10,12 @@ extern "C" {
 // Cria o motor e liga o jogo nele (no lugar de engine_create)
 Engine* jogo_criar(const char* shader_dir);
 
-// Antes do Play: lado (0 polícia, 1 bandidos), roupa (0..4 do lado), arma principal e segunda ("" = só uma)
+// Antes do Play: lado (0 polícia, 1 bandidos), roupa (número na lista de roupas, a mesma para os dois lados), arma
+// principal e segunda ("" = só uma)
 void        jogo_escolhas(Engine*, int time, int roupa, const char* principal, const char* segunda);
 void        jogo_modo(Engine*, int modo);                                   // 0 Polícia x Bandidos, 1 Ressurgência
 void        jogo_skin_arma(Engine*, const char* arma, const char* skin);   // skin da arma do jogador ("" = padrão)
-const char* jogo_aparencia_roupa(int time, int roupa);                      // aparência do boneco da roupa (JSON)
+const char* jogo_aparencia_roupa(int roupa);                                // aparência do boneco da roupa (JSON)
 void        jogo_aquecimento(Engine*, float segundos);   // antes do Play: aquecimento (0 = sem); na partida: encurta (0 = já vale)
 int         jogo_equipar(Engine*, const char* arma);     // no aquecimento: troca a arma principal (1 se trocou)
 

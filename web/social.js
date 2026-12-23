@@ -187,7 +187,7 @@ async function meusAmigos() {
 
 // ---------------- grupo (squad) e convites ----------------
 // o grupo é do líder: ele escolhe o formato, convida amigos e procura a partida para todos juntos
-function entradaGrupo() { return { ...minhaEntrada(guardado.get('lado', 0)) }; }
+function entradaGrupo() { return { ...minhaEntradaBR() }; }
 async function criarGrupo(formato) {
   const g = { formato, membros: { [fb.uid]: { ...entradaGrupo(), lider: true } }, sala: '' };
   await fb.put('grupos/' + fb.uid, g);
@@ -249,7 +249,7 @@ async function mudarFormatoGrupo(formato) {
   if (social.grupo && social.grupo.lider === fb.uid) await fb.patch('grupos/' + fb.uid, { formato });
 }
 async function entrarNaSalaDoGrupo(codigo) {
-  const [s, erro] = await Sala.entrar(codigo, { ...minhaEntrada(guardado.get('lado', 0)), grupo: social.grupo ? social.grupo.lider : '' });
+  const [s, erro] = await Sala.entrar(codigo, { ...minhaEntradaBR(), grupo: social.grupo ? social.grupo.lider : '' });
   if (!s) { aviso('Não consegui entrar na partida do grupo: ' + erro); return; }
   if (sala && sala !== s) sairDaSala();
   sala = s;

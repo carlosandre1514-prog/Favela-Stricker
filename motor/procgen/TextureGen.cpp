@@ -907,6 +907,96 @@ TexData generate(Mat m) {
 
 }  // namespace
 
+LabelImage renderLabel(const std::string& text, const char* fontFile, float px, glm::vec3 color, float outlinePx) {
+    static std::string nomeFonte;  // (a fonte fica guardada: os rótulos são feitos no meio da partida; sem o arquivo,
+    static Font fonte;             // não tenta abrir de novo a cada quadro)
+    if (nomeFonte != fontFile) { fonte = loadFont(fontFile); nomeFonte = fontFile; }
+    LabelImage out;
+    if (!fonte.ok || px < 4.f) return out;
+    const stbtt_fontinfo* F = &fonte.info;
+    // UTF-8 -> letras (até 4 bytes; byte quebrado sai), só as que a fonte tem
+    std::vector<int> cps;
+    for (size_t i = 0; i < text.size() && cps.size() < 20;) {
+        const unsigned char c = (unsigned char)text[i];
+        int cp, n;
+        if (c < 0x80) { cp = c; n = 1; }
+        else if ((c >> 5) == 6) { cp = c & 0x1F; n = 2; }
+        else if ((c >> 4) == 14) { cp = c & 0x0F; n = 3; }
+        else if ((c >> 3) == 30) { cp = c & 0x07; n = 4; }
+        else { ++i; continue; }
+        bool ok = i + n <= text.size();
+        for (int k = 1; ok && k < n; ++k) {
+            const unsigned char d = (unsigned char)text[i + k];
+            if ((d >> 6) != 2) ok = false; else cp = (cp << 6) | (d & 0x3F);
+        }
+        i += ok ? size_t(n) : 1;
+        if (!ok || cp < 32) continue;
+        if (cp == 32 ? !cps.empty() && cps.back() != 32 : stbtt_FindGlyphIndex(F, cp) != 0) cps.push_back(cp);
+    }
+    while (!cps.empty() && cps.back() == 32) cps.pop_back();
+    if (cps.empty()) return out;
+    const float sc = stbtt_ScaleForPixelHeight(F, px);
+    int asc, desc, gap;
+    stbtt_GetFontVMetrics(F, &asc, &desc, &gap);
+    auto avanco = [&](size_t i) {
+        int adv, lsb;
+        stbtt_GetCodepointHMetrics(F, cps[i], &adv, &lsb);
+        return adv * sc + (i + 1 < cps.size() ? stbtt_GetCodepointKernAdvance(F, cps[i], cps[i + 1]) * sc : 0.f);
+    };
+    float tw = 0.f;
+    for (size_t i = 0; i < cps.size(); ++i) tw += avanco(i);
+    const int r = std::max(1, int(std::ceil(outlinePx))), pad = r + 2;
+    const int W = int(std::ceil(tw)) + 2 * pad, H = int(std::ceil(float(asc - desc) * sc)) + 2 * pad;
+    std::vector<float> m(size_t(W) * size_t(H), 0.f);
+    const int base = pad + int(std::lround(asc * sc));
+    float x = float(pad);
+    for (size_t i = 0; i < cps.size(); ++i) {
+        const float sx = x - std::floor(x);  // (fração de pixel: as letras ficam no lugar certo)
+        int x0, y0, x1, y1;
+        stbtt_GetCodepointBitmapBoxSubpixel(F, cps[i], sc, sc, sx, 0.f, &x0, &y0, &x1, &y1);
+        const int gw = x1 - x0, gh = y1 - y0;
+        if (gw > 0 && gh > 0) {
+            std::vector<uint8_t> bmp(size_t(gw) * size_t(gh));
+            stbtt_MakeCodepointBitmapSubpixel(F, bmp.data(), gw, gh, gw, sc, sc, sx, 0.f, cps[i]);
+            const int ox = int(std::floor(x)) + x0, oy = base + y0;
+            for (int yy = 0; yy < gh; ++yy)
+                for (int xx = 0; xx < gw; ++xx) {
+                    const int X = ox + xx, Y = oy + yy;
+                    if (X < 0 || Y < 0 || X >= W || Y >= H) continue;
+                    float& d = m[size_t(Y) * size_t(W) + size_t(X)];
+                    d = std::max(d, bmp[size_t(yy) * size_t(gw) + size_t(xx)] / 255.f);
+                }
+        }
+        x += avanco(i);
+    }
+    // contorno: a letra engordada num disco de raio outlinePx (borda suave), por baixo do texto
+    std::vector<float> o(m.size(), 0.f);
+    for (int y = 0; y < H; ++y)
+        for (int xx = 0; xx < W; ++xx) {
+            float best = 0.f;
+            for (int dy = -r; dy <= r; ++dy)
+                for (int dx = -r; dx <= r; ++dx) {
+                    const int X = xx + dx, Y = y + dy;
+                    if (X < 0 || Y < 0 || X >= W || Y >= H) continue;
+                    const float v = m[size_t(Y) * size_t(W) + size_t(X)];
+                    if (v <= best) continue;
+                    best = std::max(best, v * std::clamp(outlinePx + 0.5f - std::sqrt(float(dx * dx + dy * dy)), 0.f, 1.f));
+                }
+            o[size_t(y) * size_t(W) + size_t(xx)] = best;
+        }
+    out.w = W; out.h = H;
+    out.rgba.resize(m.size() * 4);
+    auto b = [](float v) { return uint8_t(std::lround(std::clamp(v, 0.f, 1.f) * 255.f)); };
+    for (size_t i = 0; i < m.size(); ++i) {
+        const float a = m[i], ao = o[i] * 0.85f;
+        out.rgba[i * 4 + 0] = b(color.r * a);
+        out.rgba[i * 4 + 1] = b(color.g * a);
+        out.rgba[i * 4 + 2] = b(color.b * a);
+        out.rgba[i * 4 + 3] = b(a + ao * (1.f - a));  // texto por cima do contorno preto
+    }
+    return out;
+}
+
 void setMaterialTextureDir(const char* dir) {
     if (gTexDir == dir) return;
     gTexDir = dir;

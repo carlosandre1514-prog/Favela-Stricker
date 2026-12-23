@@ -36,6 +36,9 @@
 static const int W = std::getenv("LARGURA") ? std::atoi(std::getenv("LARGURA")) : 960, H = std::getenv("ALTURA") ? std::atoi(std::getenv("ALTURA")) : 540;  // (fotos maiores: LARGURA=1920 ALTURA=1080)
 static GLuint g_fbo = 0;
 static int g_fail = 0;
+// as roupas na ordem da lista do jogo (jogo/Partida.cpp kSkins): o número é o que jogo_aparencia_roupa recebe
+static const char* const kRoupas[] = {"bope", "guardiao", "samurai", "kitsune", "poseidon", "rei_sombrio", "cria", "lobo", "anubis", "oni", "farao"};
+static constexpr int kNRoupas = int(sizeof(kRoupas) / sizeof(kRoupas[0]));
 
 static void check(const char* what) {
     GLenum e = glGetError();
@@ -215,6 +218,7 @@ int main(int argc, char** argv) {
         for (int i = 0; i < 6; ++i)
             ro["jogadores"].push_back({{"id", ids[i]}, {"nome", ids[i]}, {"time", i < 3 ? 0 : 1}, {"lado", i % 2}, {"skin", i % 5},
                                        {"arma", i % 2 ? "ak47" : "m4a1"}, {"arma2", ""}});
+        ro["jogadores"][3]["roupa"] = "oni";  // (0.93: a chave da roupa; os outros, como um celular com versão mais velha)
         auto comecar = [&]() {
             abrirPartida();
             jogo_modo(e, 1);
@@ -236,6 +240,16 @@ int main(int argc, char** argv) {
         const glm::vec2 zona2 = eng::matchOf(E).zona.para;
         std::printf("  de novo com a mesma semente: 1ª zona em (%.1f, %.1f)\n", zona2.x, zona2.y);
         if (glm::length(zona1 - zona2) > 0.01f) { std::printf("  [ERRO] a zona muda de um celular para outro\n"); ++g_fail; }
+        {  // roupa de cada um na lista única: pela chave, ou pelo lado e o número dentro do lado (até a 0.92)
+            const std::map<std::string, int> esperado = {{"eu", 0}, {"ana", 6}, {"beto", 2}, {"caio", 9}, {"duda", 4}, {"edu", 5}};
+            std::string vistas;
+            for (const eng::Fighter& f : eng::matchOf(E).f) {
+                auto it = esperado.find(f.netId);
+                vistas += " " + f.netId + "=" + std::to_string(f.skin);
+                if (it == esperado.end() || f.skin != it->second) { std::printf("  [ERRO] roupa de %s: %d\n", f.netId.c_str(), f.skin); ++g_fail; }
+            }
+            std::printf("  roupas:%s\n", vistas.c_str());
+        }
         frames(e, 30, 1.f / 30.f);
         // "beto" (do meu time) anda pela rede e cai pelo evento; volta quando volta lá
         int bi = -1;
@@ -950,17 +964,16 @@ int main(int argc, char** argv) {
     if (std::getenv("SO_LOBBY")) {
         using nlohmann::json;
         eng::Engine* E = reinterpret_cast<eng::Engine*>(e);
-        static const char* keys[2][6] = {{"bope", "guardiao", "samurai", "kitsune", "poseidon", ""}, {"rei_sombrio", "cria", "lobo", "anubis", "oni", "farao"}};
         const float cam[6] = {0.f, 1.0f, 0.f, std::getenv("CAM_YAW") ? float(std::atof(std::getenv("CAM_YAW"))) : -0.62f, 0.05f,
                               std::getenv("CAM_DIST") ? float(std::atof(std::getenv("CAM_DIST"))) : 2.4f};
         auto camera = [&] { engine_set_camera(e, cam[0], cam[1], cam[2], cam[3], cam[4], cam[5]); };
         // um personagem com a arma na mão; devolve o objeto da arma (ou nulo)
-        auto montar = [&](int t, int k, const std::string& arma, const std::string& skin, float giro) -> eng::GameObject* {
+        auto montar = [&](int n, const std::string& arma, const std::string& skin, float giro) -> eng::GameObject* {
             engine_new_scene(e);
             engine_set_time_of_day(e, 13.f);
             engine_set_quality(e, 3);  // (sem sombra no jogo: o recorte pega só o boneco) qualidade máxima, textura avançada
             camera();
-            json look = json::parse(jogo_aparencia_roupa(t, k));
+            json look = json::parse(jogo_aparencia_roupa(n));
             json spec = {{"tipo", "personagem"}, {"aparencia", look}, {"semente", 7}, {"pos", {0, 0, 0}}, {"rot", {0, giro, 0}}};
             if (!arma.empty()) { spec["arma"] = arma; spec["arma_tamanho"] = eng::gunScale(arma); }  // sem arma: parado, braços soltos
             const int id = engine_add_spec(e, spec.dump().c_str());
@@ -1013,14 +1026,11 @@ int main(int argc, char** argv) {
         const int angulos = std::max(1, std::getenv("ANGULOS") ? std::atoi(std::getenv("ANGULOS")) : 24);
         const std::string so = std::getenv("LOBBY_SO") ? std::getenv("LOBBY_SO") : "";
         auto sufixo = [&](int i) { char b[8]; std::snprintf(b, sizeof(b), "_%02d", i); return std::string(b); };
-        for (int t = 0; t < 2 && so != "a"; ++t)
-            for (int k = 0; k < 6; ++k) {
-                if (!keys[t][k][0]) continue;
-                for (int i = 0; i < angulos; ++i) {
-                    montar(t, k, "", "", 360.f * i / angulos);  // a tela inicial mostra só o personagem, sem arma
-                    frames(e, 1, 0.f);
-                    save(out, (std::string("previa_p_") + keys[t][k] + sufixo(i) + ".png").c_str());
-                }
+        for (int n = 0; n < kNRoupas && so != "a"; ++n)
+            for (int i = 0; i < angulos; ++i) {
+                montar(n, "", "", 360.f * i / angulos);  // a tela inicial mostra só o personagem, sem arma
+                frames(e, 1, 0.f);
+                save(out, (std::string("previa_p_") + kRoupas[n] + sufixo(i) + ".png").c_str());
             }
         // armas (e as skins de cada uma): com a arma e sem ela, na mesma pose
         std::string lista = std::getenv("ARMAS_LOBBY") ? std::getenv("ARMAS_LOBBY") : "";  // (a tela inicial não usa mais)
@@ -1035,14 +1045,11 @@ int main(int argc, char** argv) {
             // diferença para a foto da roupa sem arma (previa_p_<roupa>_NN). Feita com o próprio personagem, o braço e
             // a mão que passam na frente da arma ficam certos (com a arma do BOPE por cima de outra roupa, onde o braço
             // do BOPE tapava a arma ficava um buraco)
-            for (int t = 0; t < 2; ++t)
-                for (int k = 0; k < 6; ++k) {
-                    if (!keys[t][k][0]) continue;
-                    for (int i = 0; i < angulos; ++i) {
-                        if (!montar(t, k, arma, skin, 360.f * i / angulos)) break;
-                        frames(e, 1, 0.f);
-                        save(out, (std::string("lobby_rcom_") + keys[t][k] + "__" + nome + sufixo(i) + ".png").c_str());
-                    }
+            for (int n = 0; n < kNRoupas; ++n)
+                for (int i = 0; i < angulos; ++i) {
+                    if (!montar(n, arma, skin, 360.f * i / angulos)) break;
+                    frames(e, 1, 0.f);
+                    save(out, (std::string("lobby_rcom_") + kRoupas[n] + "__" + nome + sufixo(i) + ".png").c_str());
                 }
         }
         engine_destroy(e);
@@ -1051,41 +1058,38 @@ int main(int argc, char** argv) {
     }
     if (std::getenv("SO_RETRATOS_BLOCO")) {  // HORA=21: à noite (o que brilha, como os olhos do lobo)
         using nlohmann::json;
-        static const char* keys[2][6] = {{"bope", "guardiao", "samurai", "kitsune", "poseidon", ""}, {"rei_sombrio", "cria", "lobo", "anubis", "oni", "farao"}};
         engine_new_scene(e);
         engine_set_time_of_day(e, std::getenv("HORA") ? float(std::atof(std::getenv("HORA"))) : 13.f);
         engine_set_quality(e, 0);  // sem sombra no chão (o recorte pega só o boneco)
         engine_set_camera(e, 0.f, 0.95f, 0.f, 0.35f, 0.08f, 3.2f);
         frames(e, 3);
         save(out, "previa_fundo.png");
-        for (int t = 0; t < 2; ++t)
-            for (int k = 0; k < 6; ++k) {
-                if (!keys[t][k][0]) continue;
-                json look = json::parse(jogo_aparencia_roupa(t, k));
+        for (int n = 0; n < kNRoupas; ++n) {
+                json look = json::parse(jogo_aparencia_roupa(n));
                 if (std::getenv("COLETE")) { look["colete"] = true; look["cor_colete"] = "#2A2D33"; }  // colete em todas (conferir)
                 int id = engine_add_spec(e, json{{"tipo", "personagem"}, {"aparencia", look}, {"semente", 7}, {"pos", {0, 0, 0}}}.dump().c_str());
-                if (id < 0) { std::printf("  [ERRO] roupa %d %d: %s\n", t, k, engine_last_error(e)); ++g_fail; continue; }
+                if (id < 0) { std::printf("  [ERRO] roupa %s: %s\n", kRoupas[n], engine_last_error(e)); ++g_fail; continue; }
                 engine_set_camera(e, 0.f, 0.95f, 0.f, 0.35f, 0.08f, 3.2f);
                 frames(e, 4);
-                save(out, (std::string("previa_") + keys[t][k] + ".png").c_str());
+                save(out, (std::string("previa_") + kRoupas[n] + ".png").c_str());
                 if (std::getenv("TRONCO")) {  // o tronco de perto (colete), de três quartos e de trás
                     engine_set_camera(e, 0.f, 1.2f, 0.f, 0.55f, 0.15f, 1.5f);
                     frames(e, 2);
-                    save(out, (std::string("tronco_") + keys[t][k] + ".png").c_str());
+                    save(out, (std::string("tronco_") + kRoupas[n] + ".png").c_str());
                     engine_set_camera(e, 0.f, 1.2f, 0.f, 3.6f, 0.2f, 1.5f);
                     frames(e, 2);
-                    save(out, (std::string("costas_") + keys[t][k] + ".png").c_str());
+                    save(out, (std::string("costas_") + kRoupas[n] + ".png").c_str());
                     engine_set_camera(e, 0.f, 1.2f, 0.f, 1.5708f, 0.1f, 1.3f);
                     frames(e, 2);
-                    save(out, (std::string("lado_") + keys[t][k] + ".png").c_str());
+                    save(out, (std::string("lado_") + kRoupas[n] + ".png").c_str());
                 }
                 if (std::getenv("PERTO")) {  // a cabeça de perto (cabelo 3D), de três quartos e de trás
                     engine_set_camera(e, 0.f, 1.62f, 0.f, 0.6f, 0.12f, 0.75f);
                     frames(e, 2);
-                    save(out, (std::string("cabeca_") + keys[t][k] + ".png").c_str());
+                    save(out, (std::string("cabeca_") + kRoupas[n] + ".png").c_str());
                     engine_set_camera(e, 0.f, 1.62f, 0.f, 3.5f, 0.25f, 0.75f);
                     frames(e, 2);
-                    save(out, (std::string("nuca_") + keys[t][k] + ".png").c_str());
+                    save(out, (std::string("nuca_") + kRoupas[n] + ".png").c_str());
                 }
                 engine_remove_object(e, id);
             }
@@ -1203,10 +1207,9 @@ int main(int argc, char** argv) {
         struct C { const char* nome; int clip; } clips[] = {{"parado", eng::CC_Idle}, {"andando", eng::CC_Walk}, {"correndo", eng::CC_Run},
             {"fuzil_mirando", eng::CC_Rifle + eng::AP_Aim}, {"fuzil_correndo", eng::CC_Rifle + eng::AP_Run}, {"agachado", eng::CC_CrouchWalk},
             {"recarregando", eng::CC_Reload}, {"pulando", eng::CC_Jump}, {"morte", eng::CC_Death}, {"acenando", eng::CC_Wave}};
-        const int roupas[][2] = {{0, 0}, {0, 1}, {0, 2}, {0, 3}, {0, 4}, {1, 0}, {1, 1}, {1, 2}, {1, 3}, {1, 4}, {1, 5}};
         const char* so = std::getenv("ROUPA");
-        for (auto& rp : roupas) {
-            json look = json::parse(jogo_aparencia_roupa(rp[0], rp[1]));
+        for (int n = 0; n < kNRoupas; ++n) {
+            json look = json::parse(jogo_aparencia_roupa(n));
             const std::string nomeR = look.value("modelo", std::string("boneco"));
             if (so && nomeR != so) continue;
             for (const C& c : clips) {
@@ -1268,12 +1271,9 @@ int main(int argc, char** argv) {
         const char* nomesV[5] = {"frente", "diag", "esq", "costas", "dir"};
         // PERTO=1: de perto, na altura dos ombros (mãos, pulsos e cotovelos na arma)
         const bool perto = std::getenv("PERTO") != nullptr;
-        std::set<std::string> feitas;  // (o número de uma roupa que o lado não tem volta a última dele: pula repetida)
-        for (int time = 0; time < 2; ++time)
-            for (int roupa = 0; roupa < 6; ++roupa) {
-                json look = json::parse(jogo_aparencia_roupa(time, roupa));
+        for (int n = 0; n < kNRoupas; ++n) {
+                json look = json::parse(jogo_aparencia_roupa(n));
                 const std::string base = look.value("modelo", std::string("boneco"));
-                if (!feitas.insert(base).second) continue;
                 if (so && base != so) continue;
                 for (char nc : niveis) {
                     const int nivel = std::clamp(nc - '0', 0, 3);
@@ -1905,6 +1905,99 @@ int main(int argc, char** argv) {
         return g_fail ? 1 : 0;
     }
     // Aquecimento (SO_AQUECIMENTO=1): abate não conta, troca de arma funciona, no fim zera e começa a valer
+    // Times sem roupa de lado (SO_NOMES=1): qualquer lado usa qualquer roupa; os colegas aparecem com o nome verde em
+    // cima da cabeça (inimigo sem nome) e o tiro no colega não tira vida nem marca acerto. Nos dois modos (na
+    // Ressurgência o time é o grupo de 4). Fotos: nomes_perto.png e nomes_longe.png (HORA, padrão 11).
+    if (std::getenv("SO_NOMES")) {
+        eng::Engine* E = reinterpret_cast<eng::Engine*>(e);
+        for (int modo = 0; modo < 2; ++modo) {
+            abrirPartida();
+            jogo_modo(e, modo);
+            jogo_escolhas(e, 0, 9, "m4a1", "");  // da polícia vestindo o Oni (era roupa de bandido)
+            jogo_aquecimento(e, 0.f);
+            engine_set_first_person(e, 0);
+            engine_set_play(e, 1);
+            engine_set_time_of_day(e, std::getenv("HORA") ? float(std::atof(std::getenv("HORA"))) : 11.f);
+            frames(e, 5);
+            eng::TeamMatch& M = eng::matchOf(E);
+            const int pf = eng::playerFighter(E);
+            if (pf < 0) { std::printf("  [ERRO] sem jogador\n"); ++g_fail; break; }
+            const char* nm = modo ? "Ressurgência" : "PvB";
+            // roupa: a escolhida (qualquer lado); robôs de roupas variadas, das duas listas antigas
+            std::set<int> roupas;
+            for (const auto& f : M.f) roupas.insert(f.skin);
+            std::printf("  [%s] roupa do jogador %d · %zu roupas diferentes em %zu lutadores\n", nm, M.f[pf].skin, roupas.size(), M.f.size());
+            if (M.f[pf].skin != 9) { std::printf("  [ERRO] a roupa escolhida não ficou\n"); ++g_fail; }
+            if (roupas.size() < 3) { std::printf("  [ERRO] robôs com pouca variedade de roupa\n"); ++g_fail; }
+            // nomes: exatamente os colegas vivos
+            std::set<int> colegas, inimigos;
+            for (size_t i = 0; i < M.f.size(); ++i)
+                if (int(i) != pf && !M.f[i].dead) (M.f[i].team == M.f[pf].team ? colegas : inimigos).insert(int(i));
+            std::set<int> comNome;
+            for (const auto& t : E->game.nameTags)
+                for (size_t i = 0; i < M.f.size(); ++i)
+                    if (E->scene.get(M.f[i].root) == E->scene.get(t.root)) comNome.insert(int(i));
+            std::printf("  [%s] colegas %zu · inimigos %zu · com nome %zu\n", nm, colegas.size(), inimigos.size(), comNome.size());
+            if (comNome != colegas || colegas.empty()) { std::printf("  [ERRO] o nome não está só nos colegas\n"); ++g_fail; }
+            // tiro no colega: não tira vida nem marca acerto; no inimigo, tira
+            const int ca = colegas.empty() ? -1 : *colegas.begin(), in = inimigos.empty() ? -1 : *inimigos.begin();
+            if (ca >= 0 && in >= 0) {
+                const float hc = M.f[ca].hp, hi = M.f[in].hp;
+                M.attacker = pf;
+                E->module->onDamage(E, E->scene.get(M.f[ca].root), 30.f);
+                E->module->onDamage(E, E->scene.get(M.f[in].root), 30.f);
+                M.attacker = -1;
+                const bool aliado = E->module->isAlly(E, E->scene.get(M.f[ca].root)), aliadoIn = E->module->isAlly(E, E->scene.get(M.f[in].root));
+                std::printf("  [%s] tiro no colega: vida %.0f -> %.0f (colega: %s) · no inimigo: %.0f -> %.0f (colega: %s)\n", nm, hc, M.f[ca].hp,
+                            aliado ? "sim" : "não", hi, M.f[in].hp, aliadoIn ? "sim" : "não");
+                if (M.f[ca].hp != hc || !aliado) { std::printf("  [ERRO] o tiro no colega tirou vida ou ele não conta como colega\n"); ++g_fail; }
+                if (M.f[in].hp >= hi || aliadoIn) { std::printf("  [ERRO] o tiro no inimigo não tirou vida\n"); ++g_fail; }
+            }
+            if (modo == 0) {  // fotos: 2 colegas e 2 inimigos parados na frente do jogador, a câmera atrás do ombro
+                E->game.state = 1;  // (os robôs param)
+                eng::GameObject* pg = E->scene.get(M.f[pf].root);
+                const glm::vec3 fw = pg->transform.rotation * glm::vec3(0, 0, 1), dir = glm::normalize(glm::cross(fw, glm::vec3(0, 1, 0)));
+                const glm::vec3 p0 = pg->transform.position;
+                auto por = [&](int i, float frente, float lado) {
+                    eng::GameObject* g = i >= 0 ? E->scene.get(M.f[i].root) : nullptr;
+                    if (!g || !g->rigidBody) return;
+                    glm::vec3 p = p0 + fw * frente + dir * lado, hit;
+                    eng::GameObject* o = nullptr; float fr = 1.f;
+                    if (E->physics.raycastIgnoring(p + glm::vec3(0, 3, 0), p - glm::vec3(0, 6, 0), g->rigidBody->body, hit, o, fr)) p.y = hit.y;
+                    g->transform.position = p;
+                    g->transform.rotation = glm::angleAxis(std::atan2(-fw.x, -fw.z), glm::vec3(0, 1, 0));  // de frente para a câmera
+                    E->physics.syncFromTransform(*g->rigidBody);
+                };
+                std::vector<int> c(colegas.begin(), colegas.end()), n(inimigos.begin(), inimigos.end());
+                por(c.size() > 0 ? c[0] : -1, 4.5f, -1.4f);
+                por(n.size() > 0 ? n[0] : -1, 6.5f, 1.6f);
+                por(c.size() > 1 ? c[1] : -1, 10.f, 2.2f);
+                por(n.size() > 1 ? n[1] : -1, 13.f, -2.f);
+                E->editorCam.yaw = std::atan2(-fw.x, -fw.z);
+                E->editorCam.pitch = 0.1f;
+                E->editorCam.distance = 3.2f;
+                E->editorCam.target = p0 + glm::vec3(0, 1.5f, 0);  // (a câmera segue o jogador aos poucos: já no lugar)
+                frames(e, 20);
+                save(out, "nomes_perto.png");
+                for (size_t i = 0; i < M.f.size(); ++i)
+                    if (eng::GameObject* g = E->scene.get(M.f[i].root)) {
+                        const glm::vec3 d = g->transform.position - p0;
+                        std::printf("    %-12s time %d roupa %2d %s frente %6.1f lado %6.1f\n", M.f[i].name.c_str(), M.f[i].team, M.f[i].skin,
+                                    int(i) == pf ? "(você) " : colegas.count(int(i)) ? "colega " : "inimigo", glm::dot(d, fw), glm::dot(d, dir));
+                    }
+                por(c.size() > 2 ? c[2] : -1, 30.f, 3.f);  // um colega de longe (o nome um pouco menor)
+                E->editorCam.distance = 7.f;
+                E->editorCam.pitch = 0.2f;
+                frames(e, 20);
+                save(out, "nomes_longe.png");
+            }
+            engine_set_play(e, 0);
+            jogo_modo(e, 0);
+        }
+        engine_destroy(e);
+        std::printf(g_fail ? "FALHOU\n" : "OK\n");
+        return g_fail ? 1 : 0;
+    }
     if (std::getenv("SO_AQUECIMENTO")) {
         using nlohmann::json;
         eng::Engine* E = reinterpret_cast<eng::Engine*>(e);
@@ -2255,7 +2348,7 @@ int main(int argc, char** argv) {
             }
         }
         if (li < 0) { std::printf("  [ERRO] nenhum poste com a rua livre a %.0f m\n", dist); return 1; }
-        json look = json::parse(jogo_aparencia_roupa(1, 0));
+        json look = json::parse(jogo_aparencia_roupa(5));  // (rei_sombrio)
         json sp = {{"tipo", "personagem"}, {"aparencia", look}, {"semente", 7}, {"pos", {alvo.x, alvo.y, alvo.z}}, {"rot", {0.0, yawCam * 57.2958, 0.0}}};
         if (engine_add_spec(e, sp.dump().c_str()) < 0) { std::printf("  [ERRO] personagem: %s\n", engine_last_error(e)); return 1; }
         E->playing = true;  // (como na partida: a visão do nível, a neblina e as luzes de quem está longe)

@@ -15,6 +15,7 @@ const { privateKey, publicKey } = crypto.generateKeyPairSync('rsa', { modulusLen
 const certs = path.join(os.tmpdir(), 'certs_teste_compras.json');
 fs.writeFileSync(certs, JSON.stringify({ teste: publicKey.export({ type: 'spki', format: 'pem' }) }));
 const PROJ = 'navegador-f06a8';
+const { ROUPAS } = require('../web/catalogo.js');
 function token(uid) {
   const b = (o) => Buffer.from(JSON.stringify(o)).toString('base64url');
   const agora = Math.floor(Date.now() / 1000);
@@ -89,6 +90,20 @@ const nexus = http.createServer((req, res) => {
     ok(r.status === 400, `item fora do catálogo: recusa (${r.status})`);
     r = await api('/api/social/comprar', null, { item: 'skin_arma:m4a1:urbana', chave: 'compra-0005' });
     ok(r.status === 401, `sem login: recusa (${r.status})`);
+    // personagens (catálogo web/catalogo.js ROUPAS): o grátis já é de todos e não se vende; o pago se compra igual
+    const gratis = ROUPAS.find((x) => x.preco === 0), pago = ROUPAS.find((x) => x.preco > 0 && x.preco <= 501);
+    if (gratis) {
+      r = await api('/api/social/comprar', 'uidAnaaaaaaaa', { item: 'skin:' + gratis.key, chave: 'compra-0008' });
+      ok(r.status === 400 && (await banco('usuarios/uidAnaaaaaaaa/moedas')) === 501, `personagem grátis não se vende (${gratis.key}: ${r.status})`);
+    }
+    if (pago) {
+      r = await api('/api/social/comprar', 'uidAnaaaaaaaa', { item: 'skin:' + pago.key, chave: 'compra-0009' });
+      ok(r.status === 200 && r.moedas === 501 - pago.preco && (await banco('usuarios/uidAnaaaaaaaa/itens/skin|' + pago.key)) === true,
+        `personagem pago: cobra o preço do catálogo e grava na conta (${pago.key}: 501 - ${pago.preco} = ${r.moedas})`);
+      await banco('usuarios/uidAnaaaaaaaa/moedas', 'PUT', 501);
+    }
+    r = await api('/api/social/comprar', 'uidAnaaaaaaaa', { item: 'skin:inventado', chave: 'compra-0010' });
+    ok(r.status === 400, `personagem fora do catálogo: recusa (${r.status})`);
     // duas compras ao mesmo tempo: o saldo nunca fica negativo nem paga as duas com o mesmo dinheiro
     await banco('usuarios/uidAnaaaaaaaa/moedas', 'PUT', 600);
     const [c1, c2] = await Promise.all([api('/api/social/comprar', 'uidAnaaaaaaaa', { item: 'skin_arma:ak47:deserto', chave: 'compra-0006' }),

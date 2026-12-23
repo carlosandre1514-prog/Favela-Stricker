@@ -8,7 +8,7 @@ function topo(titulo, voltar, extra = '', direita = chipMoedas(false)) {
   return h;
 }
 function ligarAtalhos(t) {
-  for (const b of $$('[data-ir]', t)) b.onclick = () => ({ moedas: telaMoedas, mercado: () => telaMercado('todas'), armas: () => telaArmas(), config: () => telaConfig('sens'), multi: () => telaModo('online'), amigos: () => telaAmigos('amigos'), chat: telaChatGlobal, historico: () => telaHistorico() })[b.dataset.ir]();
+  for (const b of $$('[data-ir]', t)) b.onclick = () => ({ moedas: telaMoedas, mercado: () => telaMercado('todas'), armas: () => telaArmas(), armario: () => telaArmario(), config: () => telaConfig('sens'), multi: () => telaModo('online'), amigos: () => telaAmigos('amigos'), chat: telaChatGlobal, historico: () => telaHistorico() })[b.dataset.ir]();
 }
 const nomeNivel = () => NIVEIS[motor.nivel()]?.nome || 'Leve';
 
@@ -167,13 +167,11 @@ function cartaoConta() {
       <span class="xp">${n.precisa ? `${fmt(n.noNivel)} / ${fmt(n.precisa)} XP` : 'NÍVEL MÁXIMO'}</span></span>
   </button>`;
 }
-// Personagem da tela inicial: o da última partida (lado e roupa), só o personagem, sem arma, que gira 360 graus
+// Personagem da tela inicial: o equipado (o mesmo nos dois lados), só o personagem, sem arma, que gira 360 graus
 // arrastando o dedo: uma tira com os ângulos lado a lado (tools/recortar_lobby.py; o tamanho é o LOBBY de conta.js)
 let anguloBoneco = 0;  // quadro mostrado (fica onde a pessoa deixou enquanto o app está aberto)
 function bonecoInicio() {
-  const u = guardado.get('ultimo', null) || { time: guardado.get('lado', 0) };
-  const time = u.time === 1 ? 1 : 0;
-  const roupa = ROUPAS.find((r) => r.key === u.roupa && r.time === time) || conta.roupa(time);
+  const roupa = conta.roupa();
   return `<div class="boneco-inicio" id="boneco" style="aspect-ratio:${LOBBY.largura[roupa.key] || 450} / ${LOBBY.altura};--n:${LOBBY.quadros}" role="img"
       aria-label="${esc(roupa.nome)} · arraste para girar">
     <div class="boneco-camada" style="background-image:url(lobby/p_${roupa.key}.webp)"></div>
@@ -222,9 +220,9 @@ function telaInicio() {
       ${cartaoConta()}
     </div>
     <nav class="home-menu" aria-label="Menu">
-      <button data-ir="mercado" style="--c:#B76BFF"><span class="ic">${ICONE.loja}</span><span class="txt"><b>MERCADO</b><small>skins de arma</small></span></button>
+      <button data-ir="mercado" style="--c:#B76BFF"><span class="ic">${ICONE.loja}</span><span class="txt"><b>MERCADO</b><small>armas e personagens</small></span></button>
       <button data-ir="armas" style="--c:#4C9BFF"><span class="ic">${ICONE.mira}</span><span class="txt"><b>ARSENAL</b><small>equipar as suas skins</small></span></button>
-      <button data-ir="moedas" style="--c:#FFC531"><span class="ic">${ICONE.pilha}</span><span class="txt"><b>MOEDAS</b><small>comprar com Pix</small></span></button>
+      <button data-ir="armario" style="--c:#FFC531"><span class="ic">${ICONE.cabide}</span><span class="txt"><b>ARMÁRIO</b><small>o seu personagem</small></span></button>
       <button data-ir="historico" style="--c:#34D399"><span class="ic">${ICONE.historico}</span><span class="txt"><b>HISTÓRICO</b><small>as suas partidas</small></span></button>
     </nav>
     ${bonecoInicio()}
@@ -290,13 +288,12 @@ function telaModo(categoria) {
     <div class="modos">${cartoes.join('')}</div></div>`), 'modo');
   t.prepend(topo('JOGAR', telaInicio, '', `<span class="dica">${online ? 'partidas com gente de verdade · Android, PC e iPhone juntos' : 'contra robôs · funciona sem internet'}</span>`));
   for (const b of $$('[data-cat]', t)) b.onclick = () => telaModo(b.dataset.cat);
-  const ultimoLado = () => { const u = guardado.get('ultimo', null); return u && (u.time === 0 || u.time === 1) ? u.time : guardado.get('lado', 0); };
   const acoes = {
-    br: () => telaRoupa(ultimoLado(), null, 1),
+    br: () => telaRessurgencia(),
     pvb: () => telaMultiplayer(),
     sala: () => telaCriarSala(),
     'off-pvb': () => telaLado(),
-    'off-br': () => { const lado = ultimoLado(); telaRoupa(lado, () => { const l = guardado.get('lado', lado); iniciarPartida(l, conta.roupa(l), null, null, 1); }, 1); },
+    'off-br': () => iniciarPartida(conta.roupa().time, conta.roupa(), null, null, 1),
   };
   for (const b of $$('[data-id]', t)) b.onclick = () => acoes[b.dataset.id]();
 }
@@ -329,7 +326,7 @@ function telaCriarSala() {
   };
   const eu = () => ({ ...minhaEntrada(guardado.get('lado', 0)), grupo: social.grupo ? social.grupo.lider : '' });
   $('#cs-pvb', t).onclick = () => conectar(() => Sala.criar(minhaEntrada(guardado.get('lado', 0))));
-  $('#cs-br', t).onclick = () => conectar(() => Sala.criar(eu(), 'br', false, guardado.get('formato_br', 'squad')));
+  $('#cs-br', t).onclick = () => conectar(() => Sala.criar({ ...minhaEntradaBR(), grupo: social.grupo ? social.grupo.lider : '' }, 'br', false, guardado.get('formato_br', 'squad')));
   $('#cs-entrar', t).onclick = () => {
     const c = $('#cs-codigo', t).value.trim().toUpperCase();
     if (c.length !== 6) { st.textContent = 'O código tem 6 letras/números'; return; }
@@ -339,11 +336,12 @@ function telaCriarSala() {
 
 function telaLado() {
   motor.girarMenu(true);
-  // os personagens de cada lado (do catálogo): o equipado na frente, o outro atrás
-  const doLado = (time) => { const eq = conta.roupa(time); return [eq, ...ROUPAS.filter((r) => r.time === time && r !== eq)]; };
-  const nomes = (time) => ROUPAS.filter((r) => r.time === time).map((r) => r.nome);
-  const lista = (v) => (v.length > 1 ? v.slice(0, -1).join(', ') + ' e ' + v[v.length - 1] : v.join(''));
-  const retratos = (time) => doLado(time).slice(0, 2).map((r, i) => `<img class="lado-retrato ${i ? 'segundo' : ''}" src="retratos/${r.key}.png" alt="">`).reverse().join('');
+  // o seu personagem na frente nos dois lados (qualquer lado usa qualquer roupa); atrás, um típico do lado
+  const eq = conta.roupa();
+  const retratos = (time) => {
+    const tipico = ROUPAS.find((r) => r.key === (time ? (eq.key === 'rei_sombrio' ? 'cria' : 'rei_sombrio') : (eq.key === 'bope' ? 'guardiao' : 'bope')));
+    return [eq, tipico].map((r, i) => `<img class="lado-retrato ${i ? 'segundo' : ''}" src="retratos/${r.key}.png" alt="">`).reverse().join('');
+  };
   const t = mostrar(html(`<div class="tela">
     <div class="lados">
       <button class="lado pol" data-time="0">
@@ -352,7 +350,7 @@ function telaLado() {
         <span class="texto" style="color:#DBEAFE">Nasce fora da favela, na rua dos prédios. Sobe as escadarias para tomar o morro.</span>
         <span class="cresce"></span>
         <div class="linha" style="gap:6px;flex-wrap:wrap"><span class="tag" style="background:rgba(47,123,255,.24);color:#DBEAFE">M4A1 · Sub 9mm · Doze</span>
-          <span class="tag" style="background:rgba(47,123,255,.24);color:#DBEAFE">${esc(lista(nomes(0)))}</span></div>
+          <span class="tag" style="background:rgba(74,222,128,.2);color:#BBF7D0">Seu time: nome verde</span></div>
         <div class="linha" style="justify-content:space-between"><span style="font-size:12px;color:#BFDBFE">4 robôs + você</span><span class="entrar" style="background:var(--grad-azul)">ENTRAR</span></div>
       </button>
       <button class="lado ban" data-time="1">
@@ -361,59 +359,67 @@ function telaLado() {
         <span class="texto" style="color:#FEF3C7">Nasce na quadra, dentro da favela. Com polícia na quadra, nasce num canto do morro sem policial.</span>
         <span class="cresce"></span>
         <div class="linha" style="gap:6px;flex-wrap:wrap"><span class="tag" style="background:rgba(255,159,28,.24);color:#FEF3C7">AK-47 · Sub 9mm · Doze</span>
-          <span class="tag" style="background:rgba(255,159,28,.24);color:#FEF3C7">${esc(lista(nomes(1)))}</span></div>
+          <span class="tag" style="background:rgba(74,222,128,.2);color:#BBF7D0">Seu time: nome verde</span></div>
         <div class="linha" style="justify-content:space-between"><span style="font-size:12px;color:#FDE68A">4 robôs + você</span><span class="entrar" style="background:linear-gradient(180deg,#FFC867,#FF9F1C 55%,#E07B00);color:#1B1405">ENTRAR</span></div>
       </button>
     </div></div>`), 'lado');
   t.prepend(topo('ESCOLHA SEU LADO', () => telaModo('offline'), '', '<span class="dica">Partida até 50 abates · 20 min</span>'));
-  for (const b of $$('[data-time]', t)) b.onclick = () => telaRoupa(Number(b.dataset.time));
+  // o personagem é o do armário: direto para a partida
+  for (const b of $$('[data-time]', t)) b.onclick = () => { const lado = Number(b.dataset.time); guardado.set('lado', lado); iniciarPartida(lado, conta.roupa(), null, null); };
 }
 
-// ---------------- roupa do lado (antes de jogar). pronto != null: veio da sala do multiplayer ----------------
-function telaRoupa(time, pronto, modo = 0) {
+// ---------------- armário: o personagem de todas as partidas ----------------
+// O escolhido aqui vale para todas as partidas (polícia, bandidos e Ressurgência) até a pessoa trocar de novo aqui: não
+// tem mais escolha de personagem antes de jogar. Os seus personagens numa fileira que rola para o lado; os que ainda
+// não são seus (com preço) vêm no fim, com cadeado: tocar leva ao mercado.
+function telaArmario() {
   motor.girarMenu(true);
-  const br = modo === 1;
-  let lado = time === 1 ? 1 : 0;           // na Ressurgência o lado é escolhido aqui (toque em Polícia ou Bandidos)
-  let sel = conta.roupa(lado);
+  let eq = conta.roupa();
   const t = mostrar(html(`<div class="tela tela-roupa"><div class="linha cresce" style="gap:16px;align-items:stretch;min-height:0">
     <div class="roupa-palco" id="r-palco"></div>
     <div class="coluna cresce" style="gap:10px;min-width:0">
-      ${br ? `<div class="lados-roupa">${[0, 1].map((l) => { const q = ROUPAS.filter((r) => r.time === l).length;
-        return `<button data-lado="${l}"><span class="bebas">${l ? 'BANDIDOS' : 'POLÍCIA'}</span><small>${q} personage${q === 1 ? 'm' : 'ns'}</small></button>`; }).join('')}</div>` : ''}
       <div class="grade-roupas" id="r-grade"></div>
-      <div class="linha" style="gap:10px;align-items:center"><span class="dica cresce">As armas você escolhe dentro da partida, no aquecimento (antes de valer)</span>
-        <button class="btn btn-ouro btn-grande" id="r-ir" style="height:48px;font-size:24px;min-width:200px">${pronto ? 'PRONTO' : br ? `${ICONE.play} CONTINUAR` : `${ICONE.play} COMEÇAR`}</button></div>
-    </div></div></div>`), 'roupa');
-  t.prepend(topo(br ? 'SEU PERSONAGEM · RESSURGÊNCIA' : lado ? 'SEU PERSONAGEM · BANDIDOS' : 'SEU PERSONAGEM · POLÍCIA',
-    () => (pronto && sala ? telaSala() : br ? telaModo() : telaLado())));
+      <span class="dica">Toque num personagem para usar. Ele vale em todas as partidas, na polícia, nos bandidos e na Ressurgência,
+        até você trocar aqui. Quem é do seu time aparece com o <b class="nome-verde">nome verde</b> em cima da cabeça.</span>
+    </div></div></div>`), 'armario');
+  const tp = topo('ARMÁRIO', telaInicio, '<span class="dica">o seu personagem · mais no Mercado</span>', chipMoedas());
+  t.prepend(tp);
+  ligarAtalhos(tp);
+  const grade = $('#r-grade', t);
   const desenhar = () => {
-    const minhas = ROUPAS.filter((r) => r.time === lado);
-    if (!sel || sel.time !== lado) sel = conta.roupa(lado);
-    t.classList.toggle('lado-ban', lado === 1);
-    for (const b of $$('[data-lado]', t)) b.classList.toggle('sel', Number(b.dataset.lado) === lado);
-    $('#r-palco', t).innerHTML = `<img src="retratos/${sel.key}.png" alt="${esc(sel.nome)}">
-      <div class="roupa-nome"><span class="lado-tag">${lado ? 'BANDIDOS' : 'POLÍCIA'}</span><span class="bebas">${esc(sel.nome)}</span></div>`;
-    const grade = $('#r-grade', t);  // até 6 roupas numa linha só (em duas linhas a foto fica pela metade)
-    grade.style.gridTemplateColumns = `repeat(${Math.max(5, Math.min(6, minhas.length))}, minmax(0, 1fr))`;
-    grade.innerHTML = minhas.map((r) => {
-      const tem = conta.temRoupa(r);
-      return `<button class="roupa-item ${r === sel ? 'sel' : ''} ${tem ? '' : 'travado'}" data-k="${r.key}">
+    $('#r-palco', t).innerHTML = `<img src="retratos/${eq.key}.png" alt="${esc(eq.nome)}">
+      <div class="roupa-nome"><span class="lado-tag">USANDO</span><span class="bebas">${esc(eq.nome)}</span></div>`;
+    const rolagem = grade.scrollLeft;
+    const meus = ROUPAS.filter((r) => conta.temRoupa(r));
+    grade.innerHTML = [...meus, ...ROUPAS.filter((r) => !meus.includes(r))].map((r) => {
+      const tem = meus.includes(r);
+      return `<button class="roupa-item ${r === eq ? 'sel' : ''} ${tem ? '' : 'travado'}" data-k="${r.key}">
         <img src="retratos/${r.key}.png" alt=""><span class="n">${esc(r.nome)}</span>
-        <span class="p">${r === sel ? 'equipada' : tem ? 'grátis' : `${ICONE.moeda(12)} ${fmt(r.preco)}`}</span></button>`;
+        <span class="p">${r === eq ? 'usando' : tem ? 'usar' : `🔒 ${ICONE.moeda(11)} ${fmt(r.preco)}`}</span></button>`;
     }).join('');
-    for (const d of $$('.roupa-item', t)) d.onclick = async () => {
-      const r = minhas.find((x) => x.key === d.dataset.k);
-      if (conta.temRoupa(r)) { sel = r; desenhar(); return; }
-      if (await comprarComMoedas(r.nome, r.preco, 'skin:' + r.key)) { sel = r; desenhar(); }
+    grade.scrollLeft = rolagem;
+    for (const d of $$('.roupa-item', t)) d.onclick = () => {
+      const r = ROUPAS.find((x) => x.key === d.dataset.k);
+      if (!conta.temRoupa(r)) { telaMercado('personagens', 'skin:' + r.key); return; }
+      if (r === eq) return;
+      eq = r;
+      conta.usarRoupa(r.key);
+      desenhar();
     };
   };
-  for (const b of $$('[data-lado]', t)) b.onclick = () => { lado = Number(b.dataset.lado); sel = conta.roupa(lado); desenhar(); };
   desenhar();
-  $('#r-ir', t).onclick = () => {
-    conta.usarRoupa(lado, sel.key);
-    guardado.set('lado', lado);
-    if (pronto) pronto(); else if (br) telaRessurgencia(); else iniciarPartida(lado, sel, null, null);
-  };
+  // o que está usando fica à vista; no site, a rodinha do mouse rola a fileira para o lado
+  requestAnimationFrame(() => {
+    const it = $('.roupa-item.sel', grade);
+    if (!it) return;
+    const g = grade.getBoundingClientRect(), r = it.getBoundingClientRect();
+    grade.scrollLeft += r.left + r.width / 2 - (g.left + g.width / 2);
+  });
+  grade.addEventListener('wheel', (ev) => {
+    if (Math.abs(ev.deltaY) <= Math.abs(ev.deltaX)) return;
+    grade.scrollLeft += ev.deltaY;
+    ev.preventDefault();
+  }, { passive: false });
 }
 
 async function comprarComMoedas(nome, preco, id) {
@@ -488,46 +494,70 @@ function abrirArma360(nome, titulo) {
 }
 
 // ---------------- mercado de skins (moedas) ----------------
-// categorias: todas, armas (skins de arma) e personagem (roupas da polícia e dos bandidos)
+// categorias: todas (o que está à venda: personagens pagos e skins de arma), personagens (os grátis já são de todos e
+// estão no armário) e cada arma com skin. Personagem comprado vai para o armário; skin de arma, para o arsenal.
 function telaMercado(aba = 'todas', selId = null) {
   motor.girarMenu(true);
-  // só skins de arma; aba = 'todas' ou a arma
   const armasComSkin = ARMAS.filter((a) => SKINS_ARMA.some((s) => s.arma === a.key));
-  if (aba !== 'todas' && !armasComSkin.some((a) => a.key === aba)) aba = 'todas';
-  const itens = SKINS_ARMA.filter((s) => aba === 'todas' || s.arma === aba).map((s) => ({ ...s, id: `skin_arma:${s.arma}:${s.key}`, tem: conta.temSkinArma(s) }));
+  if (aba !== 'todas' && aba !== 'personagens' && !armasComSkin.some((a) => a.key === aba)) aba = 'todas';
+  const deArma = SKINS_ARMA.map((s) => ({ ...s, id: `skin_arma:${s.arma}:${s.key}`, tem: conta.temSkinArma(s), img: `armas/${s.arma}_${s.key}.png` }));
+  const dePersonagem = ROUPAS.map((r) => ({ ...r, id: 'skin:' + r.key, tem: conta.temRoupa(r), img: `retratos/${r.key}.png`, personagem: true }));
+  const itens = aba === 'personagens' ? dePersonagem
+    : aba === 'todas' ? [...dePersonagem.filter((r) => r.preco > 0), ...deArma]
+    : deArma.filter((s) => s.arma === aba);
   let sel = itens.find((x) => x.id === selId) || itens[0];
+  const abas = [['todas', 'Todas'], ['personagens', 'Personagens'], ...armasComSkin.map((a) => [a.key, a.nome])];
   const t = mostrar(html(`<div class="tela" style="gap:8px">
-    <div class="filtro-armas">${[['todas', 'Todas'], ...armasComSkin.map((a) => [a.key, a.nome])].map(([k, n]) => `<button class="${k === aba ? 'sel' : ''}" data-aba="${k}">${esc(n)}</button>`).join('')}</div>
+    <div class="filtro-armas">${abas.map(([k, n]) => `<button class="${k === aba ? 'sel' : ''}" data-aba="${k}">${esc(n)}</button>`).join('')}</div>
     <div class="linha cresce" style="align-items:stretch;gap:14px;min-height:0">
       <div class="grade-itens cresce" id="m-grade"></div>
       <div class="detalhe" id="m-det" style="width:340px;border-color:rgba(252,211,77,.45)"></div>
     </div></div>`), 'mercado');
-  const tp = topo('MERCADO DE SKINS', telaInicio, '<span class="dica">só visual · equipe no Arsenal · 🎁 mande para amigos</span>', chipMoedas());
+  const tp = topo('MERCADO DE SKINS', telaInicio, '<span class="dica">só visual · armas no Arsenal, personagens no Armário · 🎁 presente</span>', chipMoedas());
   t.prepend(tp);
   ligarAtalhos(tp);
   for (const b of $$('[data-aba]', t)) b.onclick = () => telaMercado(b.dataset.aba);
+  const etiqueta = (it) => (it.tem ? (it.preco ? '✓ COMPRADO' : '✓ GRÁTIS') : `${ICONE.moeda(12)} ${fmt(it.preco)}`);
   const desenhar = () => {
-    $('#m-grade', t).innerHTML = itens.map((it) => `<button class="item raro-${it.raridade} ${it === sel ? 'sel' : ''}" data-id="${it.id}">
-      <img src="armas/${it.arma}_${it.key}.png" alt=""><span class="n">${esc(it.nome)}</span><span class="r raridade-${it.raridade}">${RARIDADES[it.raridade]}</span>
-      <span class="p ${it.tem ? 'verde' : 'amarelo'}">${it.tem ? '✓ COMPRADO' : `${ICONE.moeda(12)} ${fmt(it.preco)}`}</span></button>`).join('');
+    $('#m-grade', t).innerHTML = itens.map((it) => `<button class="item raro-${it.raridade} ${it.personagem ? 'personagem' : ''} ${it === sel ? 'sel' : ''}" data-id="${it.id}">
+      <img src="${it.img}" alt=""><span class="n">${esc(it.nome)}</span><span class="r raridade-${it.raridade}">${RARIDADES[it.raridade]}</span>
+      <span class="p ${it.tem ? 'verde' : 'amarelo'}">${etiqueta(it)}</span></button>`).join('');
     for (const d of $$('.item', t)) d.onclick = () => { sel = itens.find((x) => x.id === d.dataset.id); desenhar(); };
     const det = $('#m-det', t);
-    const giro = `${sel.arma}_${sel.key}`;
-    det.innerHTML = `<div class="linha" style="gap:8px"><span class="etiqueta fundo-${sel.raridade}">${RARIDADES[sel.raridade].toUpperCase()}</span><span class="dica">${sel.modelo ? 'Arma com modelo próprio' : 'Pintura da arma'} · ${esc(armaPorKey(sel.arma).nome)}</span></div>
-      <span class="bebas" style="font-size:30px">${esc(sel.nome.toUpperCase())}</span>
-      <div class="previa">${GIRO[giro] ? `<button class="ver360" id="m-360" aria-label="Ver ${esc(sel.nome)} em 360 graus"><img src="armas/${giro}.png" alt=""><span class="selo360">360°</span></button>` : `<img src="armas/${giro}.png" alt="${esc(sel.nome)}">`}</div>
-      <span class="dica" style="font-size:11px">Só visual, não muda o dano. Depois de comprar, equipe no Arsenal.</span>
-      <div class="linha" style="gap:8px">
-        ${sel.tem ? '<button class="btn btn-fraco cresce" disabled>✓ COMPRADO</button>' : `<button class="btn btn-ouro cresce" id="m-comprar" style="font-size:15px;letter-spacing:1px">COMPRAR ${ICONE.moeda(14).replace('#FCD34D', '#111827')} ${fmt(sel.preco)}</button>`}
-        <button class="btn btn-presente" id="m-enviar" aria-label="Mandar de presente para um amigo">🎁 ENVIAR</button></div>
-      ${sel.tem ? '<button class="btn btn-azul" id="m-arsenal">EQUIPAR NO ARSENAL</button>' : ''}`;
-    const b360 = $('#m-360', det);
-    if (b360) b360.onclick = () => abrirArma360(giro, sel.nome);
+    if (sel.personagem) {
+      // personagem é alto: a foto fica ao lado do nome, com a altura toda do painel (embaixo dele, ficava pequena)
+      det.innerHTML = `<div class="det-personagem">
+          <div class="previa retrato"><img src="${sel.img}" alt="${esc(sel.nome)}"></div>
+          <div class="det-info">
+            <span class="etiqueta fundo-${sel.raridade}">${RARIDADES[sel.raridade].toUpperCase()}</span>
+            <span class="bebas" style="font-size:28px;line-height:1.05">${esc(sel.nome.toUpperCase())}</span>
+            <span class="dica">Personagem · joga nos dois lados</span>
+            <span class="dica" style="font-size:11px">Só visual. ${sel.tem ? `${sel.preco ? 'Comprado' : 'Grátis'}: já está no seu Armário.` : 'Comprou, vai para o seu Armário.'}</span>
+          </div></div>
+        <div class="linha" style="gap:8px">
+          ${sel.tem ? '<button class="btn btn-azul cresce" id="m-armario">USAR NO ARMÁRIO</button>' : `<button class="btn btn-ouro cresce" id="m-comprar" style="font-size:15px;letter-spacing:1px">COMPRAR ${ICONE.moeda(14).replace('#FCD34D', '#111827')} ${fmt(sel.preco)}</button>`}
+          ${sel.preco > 0 ? '<button class="btn btn-presente" id="m-enviar" aria-label="Mandar de presente para um amigo">🎁 ENVIAR</button>' : ''}</div>`;
+    } else {
+      const giro = `${sel.arma}_${sel.key}`;
+      det.innerHTML = `<div class="linha" style="gap:8px"><span class="etiqueta fundo-${sel.raridade}">${RARIDADES[sel.raridade].toUpperCase()}</span><span class="dica">${sel.modelo ? 'Arma com modelo próprio' : 'Pintura da arma'} · ${esc(armaPorKey(sel.arma).nome)}</span></div>
+        <span class="bebas" style="font-size:30px">${esc(sel.nome.toUpperCase())}</span>
+        <div class="previa">${GIRO[giro] ? `<button class="ver360" id="m-360" aria-label="Ver ${esc(sel.nome)} em 360 graus"><img src="armas/${giro}.png" alt=""><span class="selo360">360°</span></button>` : `<img src="armas/${giro}.png" alt="${esc(sel.nome)}">`}</div>
+        <span class="dica" style="font-size:11px">Só visual, não muda o dano. Depois de comprar, equipe no Arsenal.</span>
+        <div class="linha" style="gap:8px">
+          ${sel.tem ? '<button class="btn btn-fraco cresce" disabled>✓ COMPRADO</button>' : `<button class="btn btn-ouro cresce" id="m-comprar" style="font-size:15px;letter-spacing:1px">COMPRAR ${ICONE.moeda(14).replace('#FCD34D', '#111827')} ${fmt(sel.preco)}</button>`}
+          <button class="btn btn-presente" id="m-enviar" aria-label="Mandar de presente para um amigo">🎁 ENVIAR</button></div>
+        ${sel.tem ? '<button class="btn btn-azul" id="m-arsenal">EQUIPAR NO ARSENAL</button>' : ''}`;
+      const b360 = $('#m-360', det);
+      if (b360) b360.onclick = () => abrirArma360(giro, sel.nome);
+    }
     const comprar = $('#m-comprar', det);
     if (comprar) comprar.onclick = async () => { if (await comprarComMoedas(sel.nome, sel.preco, sel.id)) telaMercado(aba, sel.id); };
     const ars = $('#m-arsenal', det);
     if (ars) ars.onclick = () => telaArmas(sel.arma);
-    $('#m-enviar', det).onclick = () => escolherAmigoParaPresente(sel);
+    const arm = $('#m-armario', det);
+    if (arm) arm.onclick = () => telaArmario();
+    const enviar = $('#m-enviar', det);
+    if (enviar) enviar.onclick = () => escolherAmigoParaPresente(sel);
   };
   desenhar();
 }
@@ -547,7 +577,7 @@ function telaMoedas() {
       <button class="preco" data-i="${i}">${p.preco}</button></div>`).join('')}</div>
     <span class="dica" style="font-size:11px">Pagamento por Pix no site oficial. As moedas entram sozinhas no jogo (precisa entrar com e-mail e senha).</span>
   </div>`), 'moedas');
-  t.prepend(topo('LOJA DE MOEDAS', telaInicio, '<span class="dica">moedas compram skins de arma e de roupa</span>', `<span class="chip-moedas sem-mais">${ICONE.moeda(16)} ${fmt(conta.moedas)}</span>`));
+  t.prepend(topo('LOJA DE MOEDAS', telaInicio, '<span class="dica">moedas compram skins de arma e personagens</span>', `<span class="chip-moedas sem-mais">${ICONE.moeda(16)} ${fmt(conta.moedas)}</span>`));
   for (const b of $$('[data-i]', t)) b.onclick = () => comprarNoSite(Number(b.dataset.i));  // Pix no site (loja_nexus.js)
 }
 
@@ -968,7 +998,6 @@ async function escolherAmigoParaConvidar() {
 function telaRessurgencia() {
   acordarServidor();
   motor.girarMenu(true);
-  const lado = guardado.get('lado', 0);
   const g = social.grupo;
   const formato = g ? g.formato : guardado.get('formato_br', 'squad');
   const tam = FORMATOS[formato].tam;
@@ -995,7 +1024,7 @@ function telaRessurgencia() {
         <input type="text" id="br-codigo" maxlength="6" placeholder="CÓDIGO" style="font-size:22px;text-transform:uppercase;letter-spacing:.2em">
         <span class="cresce"></span><button class="btn btn-azul" id="br-entrar">ENTRAR</button></div>
     </div><div class="status" id="br-status"></div></div>`), 'ressurgencia');
-  t.prepend(topo('RESSURGÊNCIA ONLINE', () => telaRoupa(lado, null, 1), '', '<span class="dica">só gente de verdade · voz do time</span>'));
+  t.prepend(topo('RESSURGÊNCIA ONLINE', () => telaModo('online'), '', '<span class="dica">só gente de verdade · voz do time</span>'));
   const st = $('#br-status', t);
   social.aoMudar = () => { if (telaAtual() === 'ressurgencia') telaRessurgencia(); };
   for (const b of $$('[data-formato]', t)) b.onclick = async () => { await mudarFormatoGrupo(b.dataset.formato); telaRessurgencia(); };
@@ -1014,7 +1043,7 @@ function telaRessurgencia() {
       telaSala();
     } catch (e) { st.textContent = 'sem conexão: ' + e.message; }
   };
-  const eu = () => ({ ...minhaEntrada(guardado.get('lado', 0)), grupo: social.grupo ? social.grupo.lider : '' });
+  const eu = () => ({ ...minhaEntradaBR(), grupo: social.grupo ? social.grupo.lider : '' });
   const rapida = $('#br-rapida', t);
   // o líder procura para o grupo todo: a sala precisa ter vaga para todos; depois avisa o grupo onde entrar
   if (rapida) rapida.onclick = () => conectar(async () => {
@@ -1120,7 +1149,7 @@ function telaSala() {
       <div class="coluna" style="gap:0"><span class="dica" style="font-size:11px;font-weight:800;letter-spacing:2px">CÓDIGO DA SALA</span><span class="bebas ouro" style="font-size:40px;letter-spacing:6px">${s.codigo}</span></div>
       <span class="dica cresce">Mande o código para os amigos · ${lista.length}/10 na sala</span></div>
     <div class="linha cresce" style="align-items:stretch;gap:12px">${coluna(0)}${coluna(1)}</div>
-    <div class="linha"><button class="btn btn-fraco" id="s-roupa">Personagem</button><span class="cresce"></span>
+    <div class="linha"><span class="dica">Personagem: <b>${esc(conta.roupa().nome)}</b> · troca no Armário</span><span class="cresce"></span>
       ${s.host ? `<button class="btn btn-ouro btn-grande" id="s-iniciar" style="height:48px;font-size:24px">INICIAR ${ICONE.play}</button>` : '<span class="dica">Esperando quem criou a sala iniciar…</span>'}</div></div>`), 'sala');
   $('#s-sair', t).onclick = async () => {
     if (await confirmar('Sair da sala?', s.host ? 'Você criou a sala: ela fecha para todos.' : '', 'Sair')) { sairDaSala(); telaInicio(); }
@@ -1131,7 +1160,6 @@ function telaSala() {
     guardado.set('lado', lado);
     s.atualizar(minhaEntrada(lado));
   };
-  $('#s-roupa', t).onclick = () => telaRoupa(meuTime, () => { s.atualizar(minhaEntrada(meuTime)); telaSala(); });
   if (s.host) $('#s-iniciar', t).onclick = async () => { if (!(await s.comecar())) aviso('Não consegui iniciar (sem conexão?)'); };
 }
 
@@ -1140,14 +1168,14 @@ async function comecarOnline(s) {
     clearInterval(contagemBR);
     const eu = s.lista().find((p) => p.id === fb.uid) || minhaEntrada(guardado.get('lado', 0));
     const lado = eu.time | 0;
-    const roupa = ROUPAS.find((r) => r.time === lado && r.i === (eu.skin | 0)) || conta.roupa(lado);
+    const roupa = ROUPAS.find((r) => r.key === eu.roupa) || conta.roupa();
     s.rosterBRpronto = await s.rosterBR();
     iniciarPartida(lado, roupa, s, eu.arma || armaInicial(lado), 1);
     return;
   }
   const eu = s.lista().find((p) => p.id === fb.uid) || minhaEntrada(guardado.get('lado', 0));
   const time = eu.time | 0;
-  const roupa = ROUPAS.find((r) => r.time === time && r.i === (eu.skin | 0)) || conta.roupa(time);
+  const roupa = ROUPAS.find((r) => r.key === eu.roupa) || conta.roupa();
   iniciarPartida(time, roupa, s, eu.arma || armaInicial(time));
 }
 
@@ -1243,7 +1271,7 @@ function fimDePartida(j) {
       : '<button class="btn btn-escuro" id="f-menu">Menu inicial</button><button class="btn btn-ouro fim-principal" id="f-novo">JOGAR DE NOVO</button>'}</div>
   </div>`), 'fim');
   if (s) { $('#f-sair', t).onclick = () => { sairDaSala(); telaInicio(); }; $('#f-volta', t).onclick = () => { s.voltar(); telaSala(); }; }
-  else { $('#f-menu', t).onclick = telaInicio; $('#f-novo', t).onclick = () => telaRoupa(time); }
+  else { $('#f-menu', t).onclick = telaInicio; $('#f-novo', t).onclick = () => iniciarPartida(time, conta.roupa(), null, null); }
 }
 
 // ---------------- histórico de partidas ----------------

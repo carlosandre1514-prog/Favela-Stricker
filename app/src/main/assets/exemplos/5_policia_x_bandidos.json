@@ -73,18 +73,6 @@
    "tipo": "loja"
   },
   {
-   "loja": "roupas",
-   "nome": "Loja de fardas (polícia)",
-   "pos": [
-    22.0,
-    4.2,
-    107.5
-   ],
-   "rot_y": 180.0,
-   "time": "policia",
-   "tipo": "loja"
-  },
-  {
    "nome": "Base dos Bandidos",
    "pos": [
     -8.0,
@@ -113,18 +101,6 @@
     28.0
    ],
    "rot_y": -90.0,
-   "time": "bandidos",
-   "tipo": "loja"
-  },
-  {
-   "loja": "roupas",
-   "nome": "Loja de roupas (bandidos)",
-   "pos": [
-    -42.0,
-    11.5,
-    32.0
-   ],
-   "rot_y": 90.0,
    "time": "bandidos",
    "tipo": "loja"
   },

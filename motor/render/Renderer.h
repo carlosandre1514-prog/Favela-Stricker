@@ -12,6 +12,7 @@
 #include <glm/gtc/type_precision.hpp>
 #include <map>
 #include <string>
+#include <vector>
 #include "core/Pool.h"
 #include "render/Camera.h"
 #include "render/Lights.h"
@@ -129,6 +130,19 @@ public:
     // Linhas do editor. depthTest=false: desenhada por cima de tudo (gizmo).
     void line(const glm::mat4& viewProj, glm::vec3 a, glm::vec3 b, glm::vec4 color, float thicknessPx, bool depthTest);
 
+    // Rótulos (o nome em cima da cabeça dos colegas): textura RGBA pré-multiplicada, desenhada por cima de tudo no fim
+    // do quadro, já na resolução da tela (depois de esticar a imagem da resolução dinâmica). Cada textura fica guardada
+    // pela chave (o mesmo nome no quadro seguinte) até clearLabels ou o shutdown.
+    struct LabelTex { GLuint tex = 0; int w = 0, h = 0; };
+    const LabelTex* findLabel(const std::string& key) const;
+    const LabelTex* addLabel(const std::string& key, const uint8_t* rgba, int w, int h);
+    void clearLabels();
+    // no quadro atual: centro em pixels da tela (origem embaixo à esquerda), escala do tamanho da textura (1 = pixel
+    // por pixel), transparência e ordem (o maior é desenhado primeiro: o mais longe fica por baixo)
+    void label(const LabelTex& t, glm::vec2 centerPx, float scale, float alpha, float order);
+    int screenWidth() const { return width_; }
+    int screenHeight() const { return height_; }
+
     const FrameStats& stats() const { return stats_; }
     float time = 0.f;             // segundos desde o início (ondas da água)
     float fogDensity = 0.f;       // neblina exponencial (cor = horizonte do céu); 0 = desligada
@@ -163,6 +177,7 @@ private:
     void setupPbr(Program& p);
     bool ensureLeve();
     void flushLines();
+    void flushLabels();
 
     Program pbr_, pbrInst_, pbrSkin_, shadow_, shadowInst_, shadowSkin_;
     Program leve_[2];       // variante Leve: 0 instanciado, 1 com ossos
@@ -170,7 +185,11 @@ private:
     std::string pbrVs_, pbrFs_;  // fontes guardadas para compilar a variante Leve depois
     struct Lote { uint32_t first, n; };
     Lote* lotes_ = nullptr;      // lotes do passe atual (kMaxDraws): matrizes de todos enviadas de uma vez
-    GLuint skyProg_ = 0, lineProg_ = 0;
+    GLuint skyProg_ = 0, lineProg_ = 0, labelProg_ = 0;
+    GLint labelRect_ = -1, labelAlpha_ = -1, labelTexLoc_ = -1;
+    std::map<std::string, LabelTex> labels_;
+    struct LabelDraw { GLuint tex; glm::vec4 rect; float alpha, order; };
+    std::vector<LabelDraw> labelQueue_;
     GLint skyInvVP_ = -1, skyZenith_ = -1, skyHorizon_ = -1, skyGround_ = -1, skyIntensity_ = -1, skyCapture_ = -1;
     GLuint emptyVao_ = 0, lineVao_ = 0, lineVbo_ = 0;
     GLuint sceneUbo_ = 0, jointUbo_ = 0, instanceVbo_ = 0, cutUbo_ = 0;

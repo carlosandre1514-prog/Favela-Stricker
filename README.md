@@ -6,10 +6,14 @@ Jogo de tiro em primeira pessoa **Polícia x Bandidos** no mapa da favela.
 - **Online:** jogadores contra jogadores, em salas com código (até 10 pessoas). A partida é ao vivo: os outros
   veem você andar, pular, agachar, mirar, atirar, recarregar e trocar de arma na hora. Tem chat de voz com o seu time.
 - **Login:** conta com e-mail e senha (ou convidado). Moedas e itens comprados ficam na conta.
-- **Personagens:** modelos da Meshy com o esqueleto e as animações do jogo (polícia: BOPE, Guardião Celestial e **Samurai Carmesim**; bandidos: Rei Sombrio, Cria da Quebrada, **Lobo da Madrugada** e **Anúbis**), todos grátis. Os olhos do samurai, do lobo e do Anúbis brilham no escuro.
-- **Lojas:** armas se compram **na partida**, na base do time, com o $ dos abates. Skins de arma e roupas se compram
-  no **mercado**, com moedas. Cada lado tem as suas roupas (polícia só farda, bandido só roupa de bandido);
-  quantos quiserem podem usar a mesma.
+- **Personagens:** modelos da Meshy com o esqueleto e as animações do jogo (BOPE, Guardião Celestial, Samurai Carmesim, **Kitsune**, **Poseidon**, Rei Sombrio, Cria da Quebrada, Lobo da Madrugada, Anúbis, **Oni** e **Faraó Amaldiçoado**), numa lista só: **qualquer lado usa qualquer personagem**. A pessoa escolhe no **Armário** (tela inicial) e ele vale em todas as partidas até trocar lá: não tem escolha de personagem antes de jogar. Os olhos do samurai, do lobo, do Anúbis e dos quatro novos brilham no escuro.
+- **Times:** quem é do seu time aparece com o **nome verde em cima da cabeça** (visto através das paredes); quem não
+  tem nome é inimigo. Tiro em colega pega, mas não tira vida nem marca acerto (na Ressurgência, o time é o grupo).
+- **Lojas:** armas se compram **na partida**, na base do time, com o $ dos abates (na partida não se troca de
+  personagem). Skins de arma e personagens se compram no **mercado**, com moedas (o servidor cobra o preço de
+  `web/catalogo.js`; personagem com preço 0 já vem no armário de todo mundo: hoje só o **Rei Sombrio**, com que todo
+  jogador começa; os outros vão de 250 a 2.500 moedas, e o Anúbis e o Faraó são os mais caros). As moedas ficam em cima, na tela
+  inicial: o **+** abre a loja de moedas. Quantos quiserem podem usar o mesmo personagem, dos dois lados.
 - **Gráficos:** 4 qualidades — Leve, Padrão, Intermediária e **Ultra** — que mudam só o mapa (texturas e modelos das construções, antisserrilhado, reflexos, visão). O jogo está **sem sombras** em todos os níveis. **Textura avançada** (Configurações → Gráficos; ligada de fábrica, mas **desligada nos celulares de até 4 GB**, como o Galaxy A14): personagem e arma sempre na qualidade máxima (texturas 2048 `_hd`), em qualquer nível.
 - **Texturas comprimidas (ETC2, APK):** na primeira vez o celular comprime cada textura (etcpak) e guarda o resultado em `shaders/cache`; nas próximas aberturas ela vai direto para a placa de vídeo, sem abrir o JPEG. Ocupa 1/8 da memória de vídeo (Leve com textura avançada: 21 MB em vez de 229 MB). Mapas de dados lisos (relevo e ORM de uma cor só) viram 1 pixel, e o Leve nem carrega mapa de relevo (o shader dele não usa). No site as texturas seguem descomprimidas.
 - **Configurações:** sensibilidade da câmera, da mira e da luneta; som e voz; **HUD editável** (arrastar cada botão,
@@ -71,7 +75,7 @@ que o Meshy faz entre partes que se mexem separadas; `--caudas`: corta as caudas
 `--suavizar`: espalha as transições de peso de capa e saia, que esticavam ao agachar e pular),
 `tools/simplificar_personagem.cpp` faz as versões `_medio`, `_leve`, `_minimo` e `_longe` (com `--mao-dedos`, a partir
 do `<nome>_lod.bin`, que tem as mãos em caixas retas), e depois a entrada em
-`kSkins` (`jogo/Partida.cpp`, no fim da lista do lado) e em `ROUPAS` (`web/conta.js`), o retrato (`SO_RETRATOS_BLOCO` +
+`kSkins` (`jogo/Partida.cpp`, no fim da lista) e em `ROUPAS` (`web/catalogo.js`, no fim, com o preço), o retrato (`SO_RETRATOS_BLOCO` +
 `tools/recortar_previas.py`) e as tiras do lobby (`SO_LOBBY` + `tools/recortar_lobby.py`). O que brilha no escuro (os
 olhos) vai em `<nome>_emi.jpg`, ao lado da pintura: `tools/brilho_personagem.py` acende só a cor escolhida dentro de uma
 caixa do corpo (o rosto; `--saturacao` mais baixa para olho claro, quase branco no meio). Personagem com orelhas ou

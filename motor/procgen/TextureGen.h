@@ -1,5 +1,6 @@
 #pragma once
 #include <cstdint>
+#include <string>
 #include <vector>
 #include <glm/glm.hpp>
 
@@ -52,6 +53,12 @@ constexpr int kMuralCount = 8;   // pichações (0..7); depois vêm as placas da
 constexpr int kSignBase = 8, kSignCount = 4;  // 8 LOJA DE ARMAS, 9 FARDAS (polícia), 10 ARMAS, 11 ROUPAS (favela)
 const char* muralName(int i);
 glm::vec4 muralUV(int i);  // u0, v0, u1, v1 (v0 = topo)
+
+// Rótulo de texto (o nome em cima da cabeça dos colegas de time): RGBA pré-multiplicado, o texto na cor pedida com
+// contorno escuro. px: altura da fonte (ascendente + descendente) em pixels; fonte de materials/fontes. Letras que a
+// fonte não tem (emoji) saem; no máximo 20. Vazio (w = 0) se a fonte não carregar ou não sobrar letra.
+struct LabelImage { int w = 0, h = 0; std::vector<uint8_t> rgba; };
+LabelImage renderLabel(const std::string& text, const char* fontFile, float px, glm::vec3 color, float outlinePx);
 
 struct TexData {
     int w = 0, h = 0;

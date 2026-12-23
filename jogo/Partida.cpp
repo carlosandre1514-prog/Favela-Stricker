@@ -21,29 +21,43 @@ namespace {
 bool sameHandle(Scene::Handle a, Scene::Handle b) { return a.index == b.index && a.gen == b.gen; }
 // ================= Polícia x Bandidos (partida de times) =================
 // Roupas da partida: os personagens da Meshy (shaders/kit/personagens/meshy, tools/preparar_personagem.py), com o
-// esqueleto e as animações do jogo (tools/modelo_do_rig.py + preparar_personagem_rig.py --mao-bloco). Polícia: BOPE,
-// Guardião Celestial, Samurai Carmesim, Kitsune e Poseidon; bandidos: Rei Sombrio, Cria da Quebrada, Lobo da Madrugada,
-// Anúbis, Oni e Faraó Amaldiçoado. Do Kitsune em diante as mãos têm dedos (--mao-dedos: fecham no cabo da arma), as
-// emendas que o Meshy faz entre partes do corpo são cortadas (--emendas) e as caudas da Kitsune vão presas ao quadril
-// (--caudas). Os olhos que brilham no escuro vão em <nome>_emi.jpg (tools/brilho_personagem.py).
-// Todas gratuitas. Uma roupa nova entra no fim da lista do lado (o celular de outra pessoa com versão mais velha, que
-// não conhece o número, mostra a última que ele tem).
-struct SkinDef { const char* name; int price; const char* modelo; };
-const SkinDef kSkins[2][6] = {{{"BOPE", 0, "bope"}, {"Guardião Celestial", 0, "guardiao"}, {"Samurai Carmesim", 0, "samurai"},
-                               {"Kitsune", 0, "kitsune"}, {"Poseidon", 0, "poseidon"}},
-                              {{"Rei Sombrio", 0, "rei_sombrio"}, {"Cria da Quebrada", 0, "cria"}, {"Lobo da Madrugada", 0, "lobo"},
-                               {"Anúbis", 0, "anubis"}, {"Oni", 0, "oni"}, {"Faraó Amaldiçoado", 0, "farao"}}};
-// quantas roupas cada lado tem
-const int kSkinCount[2] = {5, 6};
-int clampSkin(int team, int skin) { return std::clamp(skin, 0, kSkinCount[std::clamp(team, 0, 1)] - 1); }
-
-// Aparência de um lutador: o modelo da roupa do lado, na altura do esqueleto dos modelos
-json fighterLook(int team, int skin, const std::string& name) {
-    (void)name;
-    team = std::clamp(team, 0, 1);
-    skin = clampSkin(team, skin);
-    return json{{"modelo", kSkins[team][skin].modelo}, {"altura", 1.78}};
+// esqueleto e as animações do jogo (tools/modelo_do_rig.py + preparar_personagem_rig.py --mao-bloco). Do Kitsune em
+// diante as mãos têm dedos (--mao-dedos: fecham no cabo da arma), as emendas que o Meshy faz entre partes do corpo
+// são cortadas (--emendas) e as caudas da Kitsune vão presas ao quadril (--caudas). Os olhos que brilham no escuro vão
+// em <nome>_emi.jpg (tools/brilho_personagem.py).
+// Uma lista só: qualquer pessoa usa qualquer roupa, dos dois lados (quem é do seu time aparece com o nome verde em
+// cima da cabeça). A pessoa escolhe no armário, antes da partida; o nome e o preço (moedas, no mercado) ficam no
+// catálogo do jogo (web/catalogo.js ROUPAS, na mesma ordem). Até a 0.92 cada lado tinha a sua lista (as 5 primeiras
+// eram as da polícia e as outras as dos bandidos) e a sala mandava o número dentro do lado: roupaDaSala ainda entende
+// esse jeito (celular de outra pessoa com versão mais velha). Uma roupa nova entra no fim da lista.
+struct SkinDef { const char* modelo; };
+const SkinDef kSkins[] = {{"bope"}, {"guardiao"}, {"samurai"}, {"kitsune"}, {"poseidon"},
+                          {"rei_sombrio"}, {"cria"}, {"lobo"}, {"anubis"}, {"oni"}, {"farao"}};
+constexpr int kSkinCount = int(std::size(kSkins));
+constexpr int kSkinsPolicia = 5;  // as 5 primeiras eram as da polícia (até a 0.92)
+int clampSkin(int skin) { return std::clamp(skin, 0, kSkinCount - 1); }
+// lado de onde a roupa veio (o ícone 🚓/🔫 da Ressurgência, que não tem polícia nem bandido)
+int ladoDaRoupa(int skin) { return clampSkin(skin) < kSkinsPolicia ? 0 : 1; }
+// roupa de quem está na sala: a chave ("oni"); sem chave (versão até a 0.92), o número dentro do lado
+int roupaDoLado(int lado, int n) {  // número dentro do lado (até a 0.92) -> número na lista
+    n = std::max(0, n);
+    return lado == 1 ? std::min(kSkinsPolicia + n, kSkinCount - 1) : std::min(n, kSkinsPolicia - 1);
 }
+int roupaDaSala(const json& h, int lado) {
+    const std::string k = h.value("roupa", "");
+    for (int i = 0; i < kSkinCount; ++i)
+        if (k == kSkins[i].modelo) return i;
+    return roupaDoLado(lado, h.value("skin", 0));
+}
+// robô da sala online: a mesma roupa em todos os celulares (sorteada pelo nome de rede do robô)
+int roupaDoRobo(const std::string& netId) {
+    uint32_t h = 2166136261u;
+    for (unsigned char c : netId) h = (h ^ c) * 16777619u;
+    return int(h % uint32_t(kSkinCount));
+}
+
+// Aparência de um lutador: o modelo da roupa, na altura do esqueleto dos modelos
+json fighterLook(int skin) { return json{{"modelo", kSkins[clampSkin(skin)].modelo}, {"altura", 1.78}}; }
 // Armas da partida (tabela de dano aprovada): dano no corpo (cabeça = 2,5x), intervalo entre tiros, dispersão do
 // robô, rajada do robô, bagos, pente, reserva e a partir de quantos metros o dano cai (até 30% bem de longe)
 struct GunDef { const char* key; const char* name; int price; int team; float dmg, interval, spread; int burst, pellets, mag, reserve; float falloff; };
@@ -174,7 +188,7 @@ Scene::Handle g_projPlayer;  // o personagem do projeto que é o jogador (guarda
 
 // Cria (ou recria, ao trocar de roupa) o personagem em jogo do lutador, em pos/yaw
 void spawnFighterBody(Engine* e, Fighter& f, glm::vec3 pos, float yaw) {
-    json spec = {{"tipo", "personagem"}, {"aparencia", fighterLook(f.lado, f.skin, f.name)}, {"semente", 7}};
+    json spec = {{"tipo", "personagem"}, {"aparencia", fighterLook(f.skin)}, {"semente", 7}};
     // o detalhe do corpo segue o gráfico (em todos os modos; na Ressurgência são 40). Avançado = o modelo completo
     // (~40 mil triângulos); Intermediário 18 mil; Padrão 9 mil; Leve 6 mil (tools/simplificar_personagem.cpp: a forma,
     // as dobras e o rosto preservados). Sem a versão pedida, a próxima mais detalhada.
@@ -672,8 +686,8 @@ void brStart(Engine* e) {
             f.netId = j.value("id", "");
             if (f.netId.empty()) continue;
             f.team = std::clamp(j.value("time", 0), 0, kMaxTimesBR - 1);
-            f.lado = std::clamp(j.value("lado", 0), 0, 1);
-            f.skin = clampSkin(f.lado, j.value("skin", 0));
+            f.skin = roupaDaSala(j, std::clamp(j.value("lado", 0), 0, 1));
+            f.lado = ladoDaRoupa(f.skin);
             const bool eu = f.netId == M.localId;
             f.bot = !eu;
             f.remote = !eu;
@@ -707,8 +721,8 @@ void brStart(Engine* e) {
             Fighter f;
             f.team = t;
             f.bot = !(t == 0 && k == 0);
-            f.lado = f.bot ? e->fxRng.irange(0, 1) : std::clamp(M.playerTeam, 0, 1);
-            f.skin = f.bot ? e->fxRng.irange(0, kSkinCount[f.lado] - 1) : clampSkin(f.lado, std::max(0, M.playerSkin));
+            f.skin = f.bot ? e->fxRng.irange(0, kSkinCount - 1) : clampSkin(std::max(0, M.playerSkin));
+            f.lado = ladoDaRoupa(f.skin);
             f.name = f.bot ? kNomesBR[nome++ % int(std::size(kNomesBR))] : "Você";
             f.money = 0;
             if (f.bot) {
@@ -1102,7 +1116,10 @@ void teamStart(Engine* e) {
         std::string tipo = r.value("tipo", "");
         int team = teamOf(r);
         if (tipo == "base" && team >= 0) { bsum[team] += go->transform.position; ++bn[team]; M.spawns[team].push_back(go->transform.position); }
-        else if (tipo == "loja") M.shops.push_back({Scene::handleOf(*go), r.value("loja", "armas") == "roupas" ? 1 : 0, std::max(team, 0)});
+        else if (tipo == "loja") {  // loja de armas da base. A barraca de roupas (mapa antigo) fica só de enfeite: o personagem
+            // se escolhe no armário, antes da partida, e vale até trocar lá (personagem pago não se veste de graça aqui)
+            if (r.value("loja", "armas") != "roupas") M.shops.push_back({Scene::handleOf(*go), std::max(team, 0)});
+        }
         else if (charOf(e, go)) {
             bool isPlayer = sameHandle(Scene::handleOf(*go), playerRoot);
             if (team < 0 && !isPlayer) continue;  // personagem sem time: fica de fora
@@ -1163,7 +1180,9 @@ void teamStart(Engine* e) {
         f.bot = !s.player;
         json r = recipeOf(e, *g);
         f.name = f.bot ? std::string(g->name) : "Você";
-        f.skin = clampSkin(f.team, r.value("roupa", 0));
+        // robôs: uma roupa qualquer da lista (online: a mesma em todos os celulares, abaixo); você: a do projeto
+        // até escolher (o projeto conta a roupa dentro do lado)
+        f.skin = f.bot ? e->fxRng.irange(0, kSkinCount - 1) : roupaDoLado(f.team, r.value("roupa", 0));
         // robôs: a arma do projeto se for do lado (pistola, escopeta e sniper saíram: viram o fuzil do lado)
         static const char* botGuns[2][5] = {{"m4a1", "smg", "doze", "m4a1", "smg"}, {"ak47", "smg", "doze", "ak47", "smg"}};
         std::string arma = r.value("arma", "");
@@ -1171,7 +1190,7 @@ void teamStart(Engine* e) {
         f.primary = f.weapon;
         f.secondary = "";  // (a TT-33 saiu do jogo)
         if (!f.bot) {  // escolhas do jogo: roupa, arma principal e a segunda (troca rápida; "" = só uma)
-            if (M.playerSkin >= 0) f.skin = clampSkin(f.team, M.playerSkin);
+            if (M.playerSkin >= 0) f.skin = clampSkin(M.playerSkin);
             if (!M.playerPrimary.empty()) f.weapon = gunForTeam(M.playerPrimary, f.team);
             f.primary = f.weapon;
             f.secondary = knownGun(M.playerSecondary) ? gunForTeam(M.playerSecondary, f.team) : "";
@@ -1186,7 +1205,7 @@ void teamStart(Engine* e) {
                 f.remote = true;
                 f.netId = h.value("id", "");
                 f.name = h.value("nome", "Jogador");
-                f.skin = clampSkin(f.team, h.value("skin", 0));
+                f.skin = roupaDaSala(h, f.team);
                 f.weapon = gunForTeam(h.value("arma", ""), f.team);
                 f.primary = f.weapon;
                 f.secondary = knownGun(h.value("arma2", "")) ? gunForTeam(h.value("arma2", ""), f.team) : "";
@@ -1195,6 +1214,7 @@ void teamStart(Engine* e) {
                         if (it->is_string() && knownGun(it.key())) f.gunSkins[it.key()] = it->get<std::string>();
             } else {
                 f.netId = "b" + std::to_string(f.team) + "_" + std::to_string(slotBot[k]);
+                f.skin = roupaDoRobo(f.netId);
                 f.remote = !M.host;  // os robôs são de quem criou a sala
             }
             f.netWeapon = f.weapon;
@@ -1537,7 +1557,7 @@ int nearShop(Engine* e) {
         glm::vec3 d = sp - pg->transform.position;
         if (glm::length(glm::vec2(d.x, d.z)) > 12.f || std::abs(d.y) > 4.f) continue;
         for (size_t i = 0; i < matchOf(e).shops.size(); ++i)
-            if (matchOf(e).shops[i].team == team && matchOf(e).shops[i].kind == 0) return int(i);
+            if (matchOf(e).shops[i].team == team) return int(i);
     }
     return -1;
 }
@@ -1549,7 +1569,7 @@ std::string shopLabel(Engine* e) {
     if (s < 0) return "";
     const ShopRT& sh = matchOf(e).shops[s];
     if (sh.team != matchOf(e).f[playerFighter(e)].team) return std::string("🔒 Loja só para ") + (sh.team ? "bandidos" : "policiais");
-    return sh.kind ? (sh.team ? "👕 Loja de roupas" : "👮 Loja de fardas") : "🛒 Loja de armas";
+    return "🛒 Loja de armas";
 }
 bool shopInteract(Engine* e) {
     int s = nearShop(e);
@@ -1566,11 +1586,11 @@ std::string shopJson(Engine* e) {
     const ShopRT& sh = M.shops[M.openShop];
     Fighter& f = M.f[pf];
     json j;
-    j["loja"] = sh.kind ? (sh.team ? "Loja de roupas da favela" : "Loja de fardas") : (sh.team ? "Armas da favela" : "Loja de armas");
+    j["loja"] = sh.team ? "Armas da favela" : "Loja de armas";
     j["dinheiro"] = f.money;
     json items = json::array();
     auto owned = [&](int id) { return std::find(f.owned.begin(), f.owned.end(), id) != f.owned.end(); };
-    if (sh.kind == 0) {
+    {
         for (int g = 0; g < kGunCount; ++g) {
             const GunDef& d = kGuns[g];
             // qualquer arma nos dois lados (a loja da polícia também vende AK; a dos bandidos, M4)
@@ -1586,10 +1606,6 @@ std::string shopJson(Engine* e) {
                          {"qtd", f.grenades}, {"max", 2}});
         items.push_back({{"id", kKitId}, {"arma", "kit"}, {"nome", "Kit médico"}, {"preco", kKitPreco}, {"tem", false}, {"usando", false},
                          {"qtd", f.kits}, {"max", kKitsMax}});
-    } else {
-        for (int k = 0; k < kSkinCount[sh.team]; ++k)
-            items.push_back({{"id", 100 + k}, {"nome", kSkins[sh.team][k].name}, {"preco", kSkins[sh.team][k].price},
-                             {"tem", kSkins[sh.team][k].price == 0 || owned(100 + k)}, {"usando", f.skin == k}});
     }
     j["itens"] = items;
     return j.dump();
@@ -1600,9 +1616,7 @@ std::string shopBuy(Engine* e, int item) {
     int pf = playerFighter(e);
     if (pf < 0 || M.openShop < 0) return "Loja fechada";
     Fighter& f = M.f[pf];
-    const ShopRT& sh = M.shops[M.openShop];
     if (item == 200) {  // granada: $300, até 2
-        if (sh.kind != 0) return "Item inválido";
         if (f.grenades >= 2) return "Você já tem 2 granadas";
         if (f.money < 300) return "Dinheiro insuficiente: faltam $" + std::to_string(300 - f.money);
         f.money -= 300;
@@ -1610,46 +1624,29 @@ std::string shopBuy(Engine* e, int item) {
         return "Comprou: Granada  (💰 $" + std::to_string(f.money) + ")";
     }
     if (item == kKitId) {  // kit médico: $400, até 3
-        if (sh.kind != 0) return "Item inválido";
         if (f.kits >= kKitsMax) return "Você já tem " + std::to_string(kKitsMax) + " kits médicos";
         if (f.money < kKitPreco) return "Dinheiro insuficiente: faltam $" + std::to_string(kKitPreco - f.money);
         f.money -= kKitPreco;
         ++f.kits;
         return "Comprou: Kit médico  (💰 $" + std::to_string(f.money) + ")";
     }
-    bool isSkin = item >= 100;
-    int price;
-    std::string name;
-    if (isSkin) {
-        int k = item - 100;
-        if (sh.kind != 1 || k < 0 || k >= kSkinCount[sh.team]) return "Item inválido";
-        price = kSkins[sh.team][k].price; name = kSkins[sh.team][k].name;
-    } else {
-        if (sh.kind != 0 || item < 0 || item >= kGunCount) return "Item inválido";
-        price = kGuns[item].price; name = kGuns[item].name;
-    }
+    if (item < 0 || item >= kGunCount) return "Item inválido";  // (roupa não se compra mais aqui: é no armário)
+    const int price = kGuns[item].price;
+    const std::string name = kGuns[item].name;
     bool has = price == 0 || std::find(f.owned.begin(), f.owned.end(), item) != f.owned.end();
     if (!has) {
         if (f.money < price) return "Dinheiro insuficiente: faltam $" + std::to_string(price - f.money);
         f.money -= price;
         f.owned.push_back(item);
     }
-    if (isSkin) {
-        f.skin = item - 100;
-        GameObject* g = e->scene.get(f.root);
-        glm::vec3 p = g ? g->transform.position : M.base[f.team];
-        glm::vec3 fw = g ? g->transform.rotation * glm::vec3(0, 0, 1) : glm::vec3(0, 0, 1);
-        spawnFighterBody(e, f, p + glm::vec3(0, 0.05f, 0), std::atan2(fw.x, fw.z));
-    } else {
-        // fuzil vai para a arma principal, pistola para a segunda; já vem com pente e reserva cheios
-        const GunDef& g = kGuns[item];
-        const int slot = std::string(g.key) == "tt33" && !f.primary.empty() && f.primary != g.key ? 1 : 0;
-        (slot ? f.secondary : f.primary) = g.key;
-        f.slot = slot;
-        f.weapon = g.key;
-        f.mag[slot] = g.mag; f.reserve[slot] = g.reserve;
-        equipGun(e, f);
-    }
+    // fuzil vai para a arma principal, pistola para a segunda; já vem com pente e reserva cheios
+    const GunDef& g = kGuns[item];
+    const int slot = std::string(g.key) == "tt33" && !f.primary.empty() && f.primary != g.key ? 1 : 0;
+    (slot ? f.secondary : f.primary) = g.key;
+    f.slot = slot;
+    f.weapon = g.key;
+    f.mag[slot] = g.mag; f.reserve[slot] = g.reserve;
+    equipGun(e, f);
     return (has ? "Usando: " : "Comprou: ") + name + "  (💰 $" + std::to_string(f.money) + ")";
 }
 
@@ -1662,8 +1659,8 @@ void teamLoadout(Engine* e, int team, int skin, const std::string& primary, cons
 }
 
 // Aparência (JSON) do boneco de uma roupa: usada pelas fotos das roupas nas telas do jogo
-std::string teamSkinLook(int team, int skin) {
-    json a = fighterLook(team, skin, "retrato");
+std::string teamSkinLook(int skin) {
+    json a = fighterLook(skin);
     a["pele"] = "#C68C69";
     return a.dump();
 }
@@ -2054,12 +2051,34 @@ void Partida::onPlayEnded(Engine* e) {
     else if (e->player >= int(e->characters.size())) e->player = -1;
     g_hadMatch = false;
 }
+// Nome verde em cima da cabeça dos colegas do seu time (vivos, nos dois modos); quem não tem nome é inimigo
+static void atualizarNomes(Engine* e) {
+    TeamMatch& M = matchOf(e);
+    std::vector<GameState::NameTag>& nomes = e->game.nameTags;
+    nomes.clear();
+    const int pf = playerFighter(e);
+    if (pf < 0) return;
+    for (size_t i = 0; i < M.f.size(); ++i) {
+        const Fighter& f = M.f[i];
+        if (int(i) == pf || f.team != M.f[pf].team || f.dead || f.fora || f.name.empty()) continue;
+        nomes.push_back({f.root, f.name});
+    }
+}
 bool Partida::onUpdate(Engine* e, float dt) {
     if (!M.active) return false;
     teamUpdate(e, dt);
+    atualizarNomes(e);
     return true;
 }
 bool Partida::onDamage(Engine* e, GameObject* root, float dmg) { return M.active && teamDamage(e, root, dmg); }
+// colega do jogador (o tiro nele não dá dano: sem o marcador de acerto)
+bool Partida::isAlly(Engine* e, GameObject* root) {
+    const int pf = M.active ? playerFighter(e) : -1;
+    if (pf < 0) return false;
+    for (size_t i = 0; i < M.f.size(); ++i)
+        if (int(i) != pf && e->scene.get(M.f[i].root) == root) return M.f[i].team == M.f[pf].team;
+    return false;
+}
 bool Partida::onInteract(Engine* e) { return M.active && shopInteract(e); }
 std::string Partida::interactLabel(Engine* e) { return M.active ? shopLabel(e) : std::string(); }
 void Partida::onProjectLoaded(Engine* e) {

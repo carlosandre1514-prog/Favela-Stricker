@@ -291,6 +291,7 @@ void engine_frame(Engine* e, float dt) {
     e->profSubmit = ms(ts, std::chrono::steady_clock::now());
     glm::mat4 vp = e->camera.viewProj();
     eng::drawEffectsOverlay(e, vp, false);
+    eng::drawNameTags(e, vp);
 
     // luzes: as da cena + as mais relevantes dos efeitos (fogo, magia, explosões)
     eng::PointLight lights[eng::kMaxPointLights];

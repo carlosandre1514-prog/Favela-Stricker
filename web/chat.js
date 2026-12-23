@@ -193,7 +193,7 @@ async function presentesProntos() {
   else janela('Presentes', 'O servidor do jogo está sem a chave de administrador do Firebase (FIREBASE_SERVICE_ACCOUNT no Render). Sem ela, os presentes ficam desligados.');
   return false;
 }
-// escolher o presente para um amigo: só skins pagas do mercado; mostra o que ele já tem
+// escolher o presente para um amigo: só itens pagos do mercado (personagens com preço e skins de arma)
 async function escolherPresente(p) {
   if (fb.anonimo) { janela('Entre na sua conta', 'Convidado não manda presentes. Entre com e-mail e senha.'); return; }
   if (!(await presentesProntos())) return;
@@ -201,8 +201,9 @@ async function escolherPresente(p) {
     <div class="linha"><span class="t cresce">Presente para ${esc(p.nome)}</span><span class="linha" style="gap:4px;font-weight:800;color:#FCD34D">${ICONE.moeda(14)} ${fmt(conta.moedas)}</span>
       <button class="btn btn-fraco" id="pr-fechar" aria-label="Fechar">✕</button></div>
     <span class="dica">Você paga o preço da loja com as suas moedas e a skin vai para o seu amigo (não sai do seu inventário).</span>
-    <div class="grade-presentes">${SKINS_ARMA.map((s) => `<button class="item-presente fundo-${s.raridade}" data-item="skin_arma:${s.arma}:${s.key}">
-      <img src="armas/${s.arma}_${s.key}.png" alt=""><b>${esc(s.nome)}</b><span>${ICONE.moeda(12)} ${fmt(s.preco)}</span></button>`).join('')}</div>
+    <div class="grade-presentes">${[...ROUPAS.filter((r) => r.preco > 0).map((r) => ({ ...r, item: 'skin:' + r.key, img: `retratos/${r.key}.png` })),
+      ...SKINS_ARMA.map((s) => ({ ...s, item: `skin_arma:${s.arma}:${s.key}`, img: `armas/${s.arma}_${s.key}.png` }))].map((s) => `<button class="item-presente fundo-${s.raridade}" data-item="${s.item}">
+      <img src="${s.img}" alt=""><b>${esc(s.nome)}</b><span>${ICONE.moeda(12)} ${fmt(s.preco)}</span></button>`).join('')}</div>
   </div></div>`);
   palco.appendChild(el);
   $('#pr-fechar', el).onclick = () => el.remove();
@@ -233,7 +234,7 @@ async function escolherAmigoParaPresente(skin) {
   if (!(await presentesProntos())) return;
   const amigos = social.pronto ? await meusAmigos() : [];
   if (!amigos.length) { janela('Mandar presente', 'Você ainda não tem amigos. Adicione pela tela Amigos (pelo ID ou pelo nick).'); return; }
-  const item = `skin_arma:${skin.arma}:${skin.key}`;
+  const item = skin.id || `skin_arma:${skin.arma}:${skin.key}`;  // (personagem: skin:<chave>)
   const el = html(`<div class="camada fixo"><div class="janela" style="min-width:340px;max-height:86%">
     <div class="linha"><span class="t cresce">🎁 ${esc(skin.nome)}</span><button class="btn btn-fraco" id="pa-fechar" aria-label="Fechar">✕</button></div>
     <span class="dica">Para qual amigo? Você paga ${fmt(skin.preco)} moedas.</span>
@@ -257,7 +258,7 @@ async function abrirPresente(id) {
   conta.ganhar(p.item);
   const r = await fb.put(`presentes/${fb.uid}/${id}/estado`, 'recebido');
   if (!r.ok) aviso('A skin entrou, mas não consegui marcar o presente (sem internet?)');
-  janela('Presente aberto!', `${p.nome} é sua, de ${p.deNome}. Equipe no Arsenal.`);
+  janela('Presente aberto!', `${p.nome} é sua, de ${p.deNome}. ${String(p.item).startsWith('skin:') ? 'Use no Armário.' : 'Equipe no Arsenal.'}`);
 }
 // histórico: recebidos (com o botão de abrir) e enviados
 async function listaPresentesHtml() {

@@ -152,7 +152,7 @@ async function iniciarPartida(time, roupa, sala, armaPrincipal, modo = 0) {
   for (const a of ARMAS) motor.skinArma(a.key, conta.skinArma(a.key));
   const arma = armaPrincipal || armaInicial(time);
   if (motor.modo) motor.modo(br ? 1 : 0);
-  motor.escolhas(time, roupa.i, arma, '');  // (só a arma principal)
+  motor.escolhas(time, roupa.n, arma, '');  // (o número da roupa na lista; só a arma principal)
   // aquecimento: antes de valer todo mundo troca tiro e escolhe o equipamento (online 30 s, contra robôs 20 s)
   if (motor.aquecimento) motor.aquecimento(sala ? 30 : 20);
   partida.equipAberto = false;

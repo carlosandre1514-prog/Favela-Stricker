@@ -1727,8 +1727,9 @@ static void fireGun(Engine* e, CharacterInfo& c, GameObject& root, btRigidBody* 
         float dist = glm::length(hit - from);
         float dmg = c.gunDmg * (dist > c.gunFalloff ? std::max(0.3f, 1.f - 0.7f * (dist - c.gunFalloff) / (1.5f * c.gunFalloff)) : 1.f);
         GameObject* r = rootOf(e, obj);
+        const bool colega = r && e->module && e->module->isAlly(e, r);  // colega: o tiro pega, mas não dá dano nem marca acerto
         for (const CharacterInfo& o : e->characters)
-            if (r && e->scene.get(o.root) == r && &o != &c) {
+            if (r && !colega && e->scene.get(o.root) == r && &o != &c) {
                 bool head = hit.y > r->transform.position.y + o.height * 0.83f;
                 if (head) dmg *= 2.5f;
                 e->hitMarker = 0.25f; e->hitHead = head;
@@ -2943,6 +2944,49 @@ void drawEffectsOverlay(Engine* e, const glm::mat4& vp, bool editor) {
         e->renderer.line(vp, p + glm::vec3(0, 0, -s), p + glm::vec3(0, 0, s), col, 2.f, false);
         e->renderer.line(vp, p, p + glm::vec3(0, 2.f * s, 0), col, 2.f, false);
     });
+}
+
+// Nomes dos colegas em cima da cabeça (GameState::nameTags): mesmo tamanho na tela de perto e de longe (um pouco
+// menor longe), vistos através das paredes; somem aos poucos de 160 a 200 m. A letra é feita na altura certa para a
+// tela (nítida) e guardada pelo renderer.
+void drawNameTags(Engine* e, const glm::mat4& vp) {
+    if (!e->playing || e->game.nameTags.empty()) return;
+    const float W = float(e->renderer.screenWidth()), H = float(e->renderer.screenHeight());
+    const float px = std::round(std::clamp(H * 0.048f, 16.f, 80.f));  // altura da fonte na tela (Bebas Neue: só maiúsculas)
+    for (const GameState::NameTag& t : e->game.nameTags) {
+        GameObject* root = e->scene.get(t.root);
+        if (!root || !root->active || t.text.empty()) continue;
+        glm::vec3 p = root->transform.position + glm::vec3(0.f, 2.15f, 0.f);
+        for (const CharacterInfo& c : e->characters) {
+            if (e->scene.get(c.root) != root) continue;
+            const float s = c.height / 1.75f;
+            const int head = c.anim && c.anim->skeleton ? headJointOf(*c.anim) : -1;
+            if (head >= 0) {  // acima da cabeça (acompanha agachar e pular; orelhas, chifres e coroa ficam por baixo)
+                const glm::mat4 sp = c.anim->space ? c.anim->space->world() : glm::mat4(1.f);
+                p = glm::vec3(sp * c.anim->global[head][3]) + glm::vec3(0.f, 0.46f * s, 0.f);
+            } else p = root->transform.position + glm::vec3(0.f, c.height + 0.3f, 0.f);
+            break;
+        }
+        const glm::vec4 clip = vp * glm::vec4(p, 1.f);
+        if (clip.w < 0.1f) continue;  // atrás da câmera
+        const glm::vec2 ndc = glm::vec2(clip) / clip.w;
+        if (std::fabs(ndc.x) > 1.3f || std::fabs(ndc.y) > 1.3f) continue;
+        const float dist = glm::length(p - e->camera.position);
+        const float alpha = std::clamp((200.f - dist) / 40.f, 0.f, 1.f);
+        if (alpha <= 0.f) continue;
+        char cor[16];
+        std::snprintf(cor, sizeof(cor), "#%02x%02x%02x", int(t.color.r * 255.f), int(t.color.g * 255.f), int(t.color.b * 255.f));
+        const std::string chave = t.text + cor + std::to_string(int(px));
+        const Renderer::LabelTex* lt = e->renderer.findLabel(chave);
+        if (!lt) {
+            const LabelImage im = renderLabel(t.text, "BebasNeue.ttf", px, t.color, std::max(2.f, px * 0.075f));
+            if (im.w <= 0) continue;
+            lt = e->renderer.addLabel(chave, im.rgba.data(), im.w, im.h);
+            if (!lt) continue;
+        }
+        const float tam = std::clamp(1.1f - dist / 120.f, 0.65f, 1.f);  // de perto, pixel por pixel; longe, até 65%
+        e->renderer.label(*lt, glm::vec2((ndc.x * 0.5f + 0.5f) * W, (ndc.y * 0.5f + 0.5f) * H), tam, alpha, dist);
+    }
 }
 
 // ---------------- modelo importado -> personagem ----------------

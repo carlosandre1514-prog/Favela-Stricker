@@ -11,21 +11,8 @@ const guardado = {
 // ---------------- catálogo (preços provisórios) ----------------
 const RARIDADES = { comum: 'Comum', rara: 'Rara', epica: 'Épica', lendaria: 'Lendária' };
 
-// Roupas (skins de personagem): os personagens da Meshy (motor: jogo/Partida.cpp kSkins, na mesma ordem). Todas
-// gratuitas. Polícia só usa farda; bandido só roupa de bandido.
-const ROUPAS = [
-  { key: 'bope', nome: 'BOPE', time: 0, i: 0, preco: 0, raridade: 'comum' },
-  { key: 'guardiao', nome: 'Guardião Celestial', time: 0, i: 1, preco: 0, raridade: 'comum' },
-  { key: 'samurai', nome: 'Samurai Carmesim', time: 0, i: 2, preco: 0, raridade: 'comum' },
-  { key: 'kitsune', nome: 'Kitsune', time: 0, i: 3, preco: 0, raridade: 'comum' },
-  { key: 'poseidon', nome: 'Poseidon', time: 0, i: 4, preco: 0, raridade: 'comum' },
-  { key: 'rei_sombrio', nome: 'Rei Sombrio', time: 1, i: 0, preco: 0, raridade: 'comum' },
-  { key: 'cria', nome: 'Cria da Quebrada', time: 1, i: 1, preco: 0, raridade: 'comum' },
-  { key: 'lobo', nome: 'Lobo da Madrugada', time: 1, i: 2, preco: 0, raridade: 'comum' },
-  { key: 'anubis', nome: 'Anúbis', time: 1, i: 3, preco: 0, raridade: 'comum' },
-  { key: 'oni', nome: 'Oni', time: 1, i: 4, preco: 0, raridade: 'comum' },
-  { key: 'farao', nome: 'Faraó Amaldiçoado', time: 1, i: 5, preco: 0, raridade: 'comum' },
-];
+// Personagens (ROUPAS) e skins de arma (SKINS_ARMA): em web/catalogo.js (o mesmo arquivo no servidor, que confere os
+// preços das compras e dos presentes)
 
 // Armas (compradas na partida com o $ dos abates). Os números são os do motor (Partida.cpp kGuns).
 // Todas valem para os dois lados: policial pode usar AK e bandido pode usar M4.
@@ -48,8 +35,6 @@ const armaInicial = (time) => {
   const comSkin = opcoes.find((a) => conta.skinArma(a.key));
   return comSkin ? comSkin.key : armaPadrao(time);
 };
-
-// Skins de arma: web/catalogo.js (o mesmo arquivo no servidor, que confere os preços dos presentes)
 
 // Armas giratórias da loja (tools/recortar_giro.py: giro/<arma>_<skin>.webp, quadros lado a lado): tamanho de cada
 // quadro. A skin sem tira usa a foto parada (armas/<arma>_<skin>.png).
@@ -201,11 +186,13 @@ const conta = {
   },
   skinArma(arma) { return guardado.get('skin_arma_' + arma, ''); },
   usarSkinArma(arma, key) { guardado.set('skin_arma_' + arma, key || ''); },
-  roupa(time) {
-    const minhas = ROUPAS.filter((r) => r.time === time);
-    return minhas.find((r) => r.key === guardado.get('roupa_' + time, '') && this.temRoupa(r)) || minhas.find((r) => this.temRoupa(r));
+  // a roupa equipada (uma só, para os dois lados). Até a 0.92 era uma por lado: fica a da última partida
+  roupa() {
+    let k = guardado.get('roupa', '');
+    if (!k) { const u = guardado.get('ultimo', null); k = (u && u.roupa) || guardado.get('roupa_' + guardado.get('lado', 0), ''); }
+    return ROUPAS.find((r) => r.key === k && this.temRoupa(r)) || ROUPAS.find((r) => this.temRoupa(r));
   },
-  usarRoupa(time, key) { guardado.set('roupa_' + time, key); },
+  usarRoupa(key) { guardado.set('roupa', key); },
   carreira() {
     let c = guardado.get('carreira', null);
     if (!c) {  // primeira vez: começa pelo histórico de partidas que já existe no aparelho
@@ -464,7 +451,7 @@ class Sala {
   // o que o motor precisa de cada pessoa: lado, roupa, as duas armas e as skins das armas dela (os outros veem)
   roster() {
     return JSON.stringify(this.lista().map((p) => ({ id: p.id, nome: p.nome || 'Jogador', time: p.time | 0, skin: p.skin | 0,
-      arma: p.arma || '', arma2: p.arma2 || '', skins: p.skins || {} })));
+      roupa: p.roupa || '', arma: p.arma || '', arma2: p.arma2 || '', skins: p.skins || {} })));
   }
   atualizar(eu) { return fb.patch(`salas/${this.codigo}/jogadores/${fb.uid}`, eu); }
   // Ressurgência: quem criou a sala monta os times do formato (solo 1, duo 2, trio 3, squad 4): cada grupo de amigos
@@ -507,13 +494,13 @@ class Sala {
     }
     return (await fb.patch('salas/' + this.codigo, { estado: 'jogo', inicio: { '.sv': 'timestamp' }, times, semente, tamanho: tam })).ok;
   }
-  // o que o motor precisa na Ressurgência: semente e cada pessoa com o time, o lado da roupa, roupa, armas e skins
+  // o que o motor precisa na Ressurgência: semente e cada pessoa com o time, a roupa, armas e skins
   async rosterBR() {
     const g = await fb.get('salas/' + this.codigo);
     const d = (g.ok && g.dado) || {};
     const times = d.times || {};
     const jogadores = Object.entries(d.jogadores || this.jogadores).map(([id, p]) => ({ id, nome: p.nome || 'Jogador', time: times[id] | 0,
-      lado: p.time | 0, skin: p.skin | 0, arma: p.arma || '', arma2: p.arma2 || '', skins: p.skins || {} }));
+      lado: p.time | 0, skin: p.skin | 0, roupa: p.roupa || '', arma: p.arma || '', arma2: p.arma2 || '', skins: p.skins || {} }));
     return { semente: d.semente | 0 || 1, tamanho: d.tamanho | 0 || 4, jogadores, meuTime: times[fb.uid] | 0 };
   }
   async comecar() {
@@ -562,8 +549,12 @@ class Sala {
 
 // O que vai para a sala sobre mim: lado, roupa, armas iniciais e as skins das minhas armas
 function minhaEntrada(time) {
-  const r = conta.roupa(time);
+  const r = conta.roupa();
   const skins = {};
   for (const a of ARMAS) { const sk = conta.skinArma(a.key); if (sk) skins[a.key] = sk; }
-  return { nome: conta.nome(), time, skin: r.i, arma: armaInicial(time), arma2: '', skins };
+  // roupa: a chave (o motor procura na lista); skin: o número dentro do lado antigo (celular com versão até a 0.92)
+  return { nome: conta.nome(), time, skin: r.i, roupa: r.key, arma: armaInicial(time), arma2: '', skins };
 }
+// entrada na Ressurgência: lá não tem polícia nem bandido (o time é o grupo); vai o lado de onde o personagem veio,
+// porque o celular com versão até a 0.92 monta a roupa pelo lado e o número dentro do lado
+function minhaEntradaBR() { return minhaEntrada(conta.roupa().time); }

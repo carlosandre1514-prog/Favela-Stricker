@@ -26,7 +26,7 @@ void jogo_modo(Engine* e, int modo) { if (e) eng::teamMode(e, modo); }
 void jogo_aquecimento(Engine* e, float s) { if (e) eng::teamWarmup(e, s); }
 int jogo_equipar(Engine* e, const char* arma) { return e && arma && eng::teamEquip(e, arma) ? 1 : 0; }
 void jogo_skin_arma(Engine* e, const char* arma, const char* skin) { if (e && arma) eng::teamGunSkin(e, arma, skin ? skin : ""); }
-const char* jogo_aparencia_roupa(int time, int roupa) { return texto(eng::teamSkinLook(time, roupa)); }
+const char* jogo_aparencia_roupa(int roupa) { return texto(eng::teamSkinLook(roupa)); }
 
 const char* jogo_hud(Engine* e) { return texto(e ? eng::hudJson(e) : "{}"); }
 int jogo_trocar_arma(Engine* e) { return e && eng::teamSwapWeapon(e) ? 1 : 0; }

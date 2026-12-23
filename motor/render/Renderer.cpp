@@ -162,6 +162,14 @@ bool Renderer::init(const char* shaderDir) {
     for (Program* p : {&pbr_, &pbrInst_, &pbrSkin_, &shadow_, &shadowInst_, &shadowSkin_})
         if (!p->id) return false;
     if (!skyProg_ || !lineProg_) return false;
+    // rótulos (nome dos colegas): sem os arquivos, o jogo segue sem os nomes
+    {
+        std::string av = readFile(d + "/label.vert"), af = readFile(d + "/label.frag");
+        labelProg_ = av.empty() || af.empty() ? 0 : link(av, af, "LABEL", "label");
+        labelRect_ = labelProg_ ? glGetUniformLocation(labelProg_, "uRect") : -1;
+        labelAlpha_ = labelProg_ ? glGetUniformLocation(labelProg_, "uAlpha") : -1;
+        labelTexLoc_ = labelProg_ ? glGetUniformLocation(labelProg_, "uTex") : -1;
+    }
 
     pbrVs_ = pv; pbrFs_ = pf;
     for (Program* p : {&pbr_, &pbrInst_, &pbrSkin_, &shadow_, &shadowInst_, &shadowSkin_}) setupPbr(*p);
@@ -251,6 +259,9 @@ void Renderer::shutdown() {
     lotes_ = nullptr;
     glDeleteProgram(skyProg_);
     glDeleteProgram(lineProg_);
+    if (labelProg_) glDeleteProgram(labelProg_);
+    labelProg_ = 0;
+    clearLabels();
     GLuint bufs[] = {sceneUbo_, jointUbo_, instanceVbo_, lineVbo_, cutUbo_};
     glDeleteBuffers(5, bufs);
     GLuint vaos[] = {lineVao_, emptyVao_};
@@ -596,6 +607,7 @@ void Renderer::render(const Camera& cam, const DirectionalLight& sun, const Envi
         glBindFramebuffer(GL_FRAMEBUFFER, targetFbo);
         width_ = telaW; height_ = telaH;
     }
+    flushLabels();  // (na resolução da tela: as letras ficam nítidas)
 }
 
 void Renderer::shadowPass(const CascadeSet& cs) {
@@ -707,6 +719,76 @@ void Renderer::line(const glm::mat4& vp, glm::vec3 a, glm::vec3 b, glm::vec4 col
     v[0] = {ca - oa, color}; v[1] = {ca + oa, color}; v[2] = {cb + ob, color};
     v[3] = {ca - oa, color}; v[4] = {cb + ob, color}; v[5] = {cb - ob, color};
     lineCount_[list] += 6;
+}
+
+// ---------- rótulos (nome em cima da cabeça dos colegas) ----------
+const Renderer::LabelTex* Renderer::findLabel(const std::string& key) const {
+    auto it = labels_.find(key);
+    return it == labels_.end() ? nullptr : &it->second;
+}
+
+const Renderer::LabelTex* Renderer::addLabel(const std::string& key, const uint8_t* rgba, int w, int h) {
+    if (!rgba || w <= 0 || h <= 0 || w > 4096 || h > 1024) return nullptr;
+    if (labels_.size() >= 64) clearLabels();  // (muitos nomes diferentes: começa de novo)
+    LabelTex t;
+    t.w = w; t.h = h;
+    glGenTextures(1, &t.tex);
+    glBindTexture(GL_TEXTURE_2D, t.tex);
+    glPixelStorei(GL_UNPACK_ALIGNMENT, 1);  // (como o TextureManager)
+    glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, w, h, 0, GL_RGBA, GL_UNSIGNED_BYTE, rgba);
+    glGenerateMipmap(GL_TEXTURE_2D);  // (de longe o nome fica menor)
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR_MIPMAP_LINEAR);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+    glBindTexture(GL_TEXTURE_2D, 0);
+    return &(labels_[key] = t);
+}
+
+void Renderer::clearLabels() {
+    for (auto& [k, t] : labels_) if (t.tex) glDeleteTextures(1, &t.tex);
+    labels_.clear();
+    labelQueue_.clear();
+}
+
+void Renderer::label(const LabelTex& t, glm::vec2 c, float scale, float alpha, float order) {
+    if (!t.tex || alpha <= 0.f || scale <= 0.f || labelQueue_.size() >= 64) return;
+    const glm::vec2 tam = glm::vec2(float(t.w), float(t.h)) * scale;
+    glm::vec2 p0 = c - tam * 0.5f;
+    if (std::fabs(scale - 1.f) < 0.01f) p0 = glm::floor(p0 + 0.5f);  // tamanho natural: cada letra no pixel certo
+    const glm::vec2 tela(float(std::max(1, width_)), float(std::max(1, height_)));
+    labelQueue_.push_back({t.tex, glm::vec4(p0 / tela * 2.f - 1.f, (p0 + tam) / tela * 2.f - 1.f), std::min(alpha, 1.f), order});
+}
+
+void Renderer::flushLabels() {
+    if (labelQueue_.empty()) return;
+    if (!labelProg_) { labelQueue_.clear(); return; }
+    std::stable_sort(labelQueue_.begin(), labelQueue_.end(), [](const LabelDraw& a, const LabelDraw& b) { return a.order > b.order; });
+    glBindFramebuffer(GL_FRAMEBUFFER, targetFbo);
+    glViewport(0, 0, width_, height_);
+    glUseProgram(labelProg_);
+    glBindVertexArray(emptyVao_);
+    glActiveTexture(GL_TEXTURE0);
+    if (labelTexLoc_ >= 0) glUniform1i(labelTexLoc_, 0);
+    glEnable(GL_BLEND);
+    glBlendFunc(GL_ONE, GL_ONE_MINUS_SRC_ALPHA);  // (pré-multiplicado)
+    glDisable(GL_DEPTH_TEST);
+    glDisable(GL_CULL_FACE);
+    glDepthMask(GL_FALSE);
+    for (const LabelDraw& d : labelQueue_) {
+        glBindTexture(GL_TEXTURE_2D, d.tex);
+        glUniform4fv(labelRect_, 1, &d.rect.x);
+        glUniform1f(labelAlpha_, d.alpha);
+        glDrawArrays(GL_TRIANGLE_STRIP, 0, 4);
+        ++stats_.drawCalls;
+    }
+    glBindTexture(GL_TEXTURE_2D, 0);
+    glDepthMask(GL_TRUE);
+    glEnable(GL_DEPTH_TEST);
+    glEnable(GL_CULL_FACE);
+    glDisable(GL_BLEND);
+    glBindVertexArray(0);
+    labelQueue_.clear();
 }
 
 void Renderer::flushLines() {
