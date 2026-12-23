@@ -33,7 +33,7 @@ int jogo_trocar_arma(Engine* e) { return e && eng::teamSwapWeapon(e) ? 1 : 0; }
 int jogo_granada(Engine* e) { return e && eng::teamThrowGrenade(e) ? 1 : 0; }
 int jogo_kit(Engine* e) { return e && eng::teamUseKit(e) ? 1 : 0; }
 const char* jogo_loja(Engine* e) { return texto(e ? eng::shopJson(e) : ""); }
-const char* jogo_loja_comprar(Engine* e, int item) { return texto(e ? eng::shopBuy(e, item) : ""); }
+const char* jogo_loja_comprar(Engine* e, int item, int vaga) { return texto(e ? eng::shopBuy(e, item, vaga) : ""); }
 void jogo_loja_fechar(Engine* e) { if (e) eng::shopClose(e); }
 
 void jogo_rede_sala(Engine* e, int host, const char* id, const char* sala) { if (e) eng::netRoster(e, host != 0, id ? id : "", sala ? sala : ""); }

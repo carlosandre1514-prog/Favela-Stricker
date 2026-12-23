@@ -88,7 +88,7 @@ const motor = ANDROID ? {
   hud: () => lerJson(Nativo.hud(), {}),
   desempenho: () => { try { const [f, m, p] = Nativo.desempenho().split('|').map(Number); return { fps: f, ms: m, pior: p }; } catch (_) { return null; } },
   loja: () => lerJson(Nativo.loja(), null),
-  lojaComprar: (id) => Nativo.lojaComprar(id),
+  lojaComprar: (id, vaga) => Nativo.lojaComprar(id, vaga == null ? -1 : vaga),  // vaga: 0 = 1ª arma, 1 = 2ª
   lojaFechar: () => Nativo.lojaFechar(),
   redeSala: (host, id, roster) => Nativo.redeSala(!!host, id || '', roster || ''),
   redeColetar: () => Nativo.redeColetar(),
@@ -138,7 +138,7 @@ const motor = ANDROID ? {
   hud: () => lerJson(wasm('web_hud', 'string', [], []), {}),
   desempenho: () => medidorWeb(),
   loja: () => lerJson(wasm('web_loja', 'string', [], []), null),
-  lojaComprar: (id) => wasm('web_loja_comprar', 'string', ['number'], [id]),
+  lojaComprar: (id, vaga) => wasm('web_loja_comprar', 'string', ['number', 'number'], [id, vaga == null ? -1 : vaga]),
   lojaFechar: () => wasm('web_loja_fechar', null, [], []),
   redeSala: (host, id, roster) => wasm('web_rede_sala', null, ['number', 'string', 'string'], [host ? 1 : 0, id || '', roster || '']),
   redeColetar: () => wasm('web_rede_coletar', 'string', [], []),

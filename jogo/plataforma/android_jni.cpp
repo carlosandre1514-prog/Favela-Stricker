@@ -110,6 +110,9 @@ JNI_FN(jboolean, nativeCreate)(JNIEnv* env, jclass, jstring shaderDir) {
     if (!g_engine) __android_log_print(ANDROID_LOG_ERROR, "Mobile3D", "engine_create falhou (shaders?)");
     return g_engine != nullptr;
 }
+// a parte da abertura em andamento (qualquer thread: um ponteiro atômico para um texto fixo) e os tempos (thread GL)
+JNI_FN(jstring, nativeAberturaEtapa)(JNIEnv* env, jclass) { return env->NewStringUTF(engine_abertura_etapa()); }
+JNI_FN(jstring, nativeAberturaTempos)(JNIEnv* env, jclass) { return env->NewStringUTF(engine_abertura_tempos()); }
 JNI_FN(void, nativeDestroy)(JNIEnv*, jclass) { if (g_engine) { engine_destroy(g_engine); g_engine = nullptr; } }
 JNI_FN(void, nativeResize)(JNIEnv*, jclass, jint w, jint h) { if (g_engine) engine_resize(g_engine, w, h); }
 JNI_FN(void, nativeFrame)(JNIEnv*, jclass, jfloat dt) { if (g_engine) { g_phase = "desenhando a tela"; engine_frame(g_engine, dt); } }
@@ -140,7 +143,7 @@ JNI_FN(jboolean, nativeImportProject)(JNIEnv* env, jclass, jbyteArray json) {
 
 JNI_FN(jboolean, nativeInteract)(JNIEnv*, jclass) { return g_engine && engine_interact(g_engine); }
 JNI_FN(jbyteArray, nativeShopJson)(JNIEnv* env, jclass) { return toBytes(env, g_engine ? jogo_loja(g_engine) : ""); }
-JNI_FN(jbyteArray, nativeShopBuy)(JNIEnv* env, jclass, jint item) { return toBytes(env, g_engine ? jogo_loja_comprar(g_engine, item) : ""); }
+JNI_FN(jbyteArray, nativeShopBuy)(JNIEnv* env, jclass, jint item, jint vaga) { return toBytes(env, g_engine ? jogo_loja_comprar(g_engine, item, vaga) : ""); }
 JNI_FN(void, nativeShopClose)(JNIEnv*, jclass) { if (g_engine) jogo_loja_fechar(g_engine); }
 JNI_FN(void, nativePlayerAim)(JNIEnv*, jclass, jboolean on) { if (g_engine) engine_player_aim(g_engine, on ? 1 : 0); }
 JNI_FN(jint, nativeScopeZoom)(JNIEnv*, jclass, jint d) { return g_engine ? engine_scope_zoom(g_engine, d) : 0; }

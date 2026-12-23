@@ -52,11 +52,31 @@ add_library(motor STATIC
   platform/engine_c_api.cpp)
 
 target_compile_definitions(motor PUBLIC GLM_ENABLE_EXPERIMENTAL)
-# Site: o cache de texturas é gerado no build pelo motor do PC; os dois usam a mesma chave
-set(MOTOR_CACHE_KEY "" CACHE STRING "chave fixa do cache de texturas (vazio = muda a cada compilação)")
+# Chave do cache das texturas geradas pelo código (motor/procgen/TextureGen.cpp). Site: a mesma no motor do PC (que
+# gera o cache no build) e no do navegador (-DMOTOR_CACHE_KEY=<versão do site>). Celular e PC: o conteúdo do código e
+# das imagens das texturas, então atualizar o jogo sem mexer nelas não obriga o celular a gerar e comprimir tudo de
+# novo na 1ª abertura (no Galaxy A14 eram segundos com a tela parada; antes a chave mudava a cada compilação).
+# A montagem em engine/Engine.cpp (ensureBasics: a redução do Leve, o relevo) tem a versão dela lá ("/m1").
+set(MOTOR_CACHE_KEY "" CACHE STRING "chave fixa do cache de texturas (vazio = conteúdo do código e das imagens)")
 if(MOTOR_CACHE_KEY)
-  target_compile_definitions(motor PRIVATE MOTOR_CACHE_KEY="${MOTOR_CACHE_KEY}")
+  set(_chave_texturas "${MOTOR_CACHE_KEY}")
+else()
+  file(GLOB_RECURSE _fontes_texturas LIST_DIRECTORIES false
+       ${CMAKE_CURRENT_SOURCE_DIR}/procgen/TextureGen.cpp ${CMAKE_CURRENT_SOURCE_DIR}/procgen/TextureGen.h
+       ${CMAKE_CURRENT_SOURCE_DIR}/assets/Etc2.cpp ${CMAKE_CURRENT_SOURCE_DIR}/assets/Etc2.h
+       ${CMAKE_CURRENT_SOURCE_DIR}/../shaders/materials/*)  # (com as fontes)
+  list(SORT _fontes_texturas)
+  set(_conteudo "")
+  foreach(_f IN LISTS _fontes_texturas)
+    file(SHA1 "${_f}" _h)
+    file(RELATIVE_PATH _n "${CMAKE_CURRENT_SOURCE_DIR}/.." "${_f}")
+    string(APPEND _conteudo "${_n}:${_h};")
+  endforeach()
+  string(SHA1 _chave_texturas "${_conteudo}")
+  string(SUBSTRING "${_chave_texturas}" 0 16 _chave_texturas)
+  set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS ${_fontes_texturas})  # mudou: recalcula
 endif()
+target_compile_definitions(motor PRIVATE MOTOR_CACHE_KEY="${_chave_texturas}")
 target_include_directories(motor PUBLIC
   ${CMAKE_CURRENT_SOURCE_DIR}
   ${glm_SOURCE_DIR}

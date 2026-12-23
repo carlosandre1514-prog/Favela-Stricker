@@ -10,6 +10,10 @@ extern "C" {
 typedef struct Engine Engine;
 
 Engine* engine_create(const char* shader_dir);                  // contexto GL já ativo na thread de render
+// Abertura: a etapa em andamento ("" = nenhuma; pode ser lida de outra thread enquanto engine_create roda) e
+// quanto cada etapa da última abertura levou
+const char* engine_abertura_etapa(void);
+const char* engine_abertura_tempos(void);
 void    engine_destroy(Engine*);
 void    engine_resize(Engine*, int w, int h);
 void    engine_frame(Engine*, float dt_seconds);                // update + render de um frame

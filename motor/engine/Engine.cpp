@@ -71,6 +71,7 @@ void releaseComponents(Engine* e, GameObject& g) {
 
 void ensureBasics(Engine* e) {
     if (e->cube != kInvalidId) return;
+    aberturaEtapa("malhas básicas");
     std::vector<Vertex> v; std::vector<uint32_t> idx;
     buildCube(v, idx);
     e->cube = e->renderer.createMesh(v.data(), uint32_t(v.size()), idx.data(), uint32_t(idx.size()), false);
@@ -96,50 +97,21 @@ void ensureBasics(Engine* e) {
     e->matPalette[4] = mat({0.55f, 0.36f, 0.22f, 1.f}, 0.8f, 0.f);  // madeira
     e->matPalette[5] = mat({0.5f, 0.5f, 0.52f, 1.f}, 0.9f, 0.f);    // pedra
 
-    // Biblioteca procedural (texturas geradas uma vez e reenviadas à GPU a cada cena); usa as imagens de shaders/materials
+    // Texturas do mapa (geradas pelo código; usam as imagens de shaders/materials). Da 2ª abertura em diante elas
+    // vêm prontas e comprimidas do disco (CacheDisco) e nem são geradas: gerar era a maior parte da abertura do motor
+    // e de cada mapa novo (no Galaxy A14, segundos na thread do desenho, com a tela do Android esperando: "o app não
+    // está respondendo"). Chave: o material e a variante (meia resolução no celular fraco); a versão só muda quando
+    // o código ou as imagens das texturas mudam (MOTOR_CACHE_KEY, motor/CMakeLists.txt). O site não comprime: gera.
     setMaterialTextureDir((e->renderer.shaderDir() + "/materials").c_str());
-    pregenerateTextures();  // todos os núcleos; da 2ª abertura em diante vem do cache
-    // celular fraco: metade da resolução (1/4 da memória de vídeo)
-    auto half = [](const std::vector<uint8_t>& src, int w, int h) {
-        std::vector<uint8_t> out(size_t(w / 2) * (h / 2) * 4);
-        for (int y = 0; y < h / 2; ++y)
-            for (int x = 0; x < w / 2; ++x)
-                for (int c = 0; c < 4; ++c) {
-                    int a = src[((2 * y) * w + 2 * x) * 4 + c], b = src[((2 * y) * w + 2 * x + 1) * 4 + c];
-                    int d = src[((2 * y + 1) * w + 2 * x) * 4 + c], f = src[((2 * y + 1) * w + 2 * x + 1) * 4 + c];
-                    out[(size_t(y) * (w / 2) + x) * 4 + c] = uint8_t((a + b + d + f + 2) / 4);
-                }
-        return out;
-    };
-    for (int k = 0; k < int(Mat::Count); ++k) {
-        const TexData& t0 = proceduralTexture(Mat(k));
-        TexData small;
-        const bool shrink = e->lowTextures && t0.w >= 256 && t0.h >= 256;
-        if (shrink) {
-            small.w = t0.w / 2; small.h = t0.h / 2;
-            small.albedo = half(t0.albedo, t0.w, t0.h);
-            small.orm = half(t0.orm, t0.w, t0.h);
-            if (!t0.normal.empty()) small.normal = half(t0.normal, t0.w, t0.h);
-        }
-        const TexData& t = shrink ? small : t0;
+    // m1: a montagem daqui (a redução do Leve, o relevo); muda o número se ela mudar
+    const std::string versao = "@proc" + std::to_string(proceduralTextureVersion()) + "/m1";
+    // relevo: o Leve não lê (o shader é outro); a água usa o dela (waternormals.jpg, logo abaixo)
+    auto comRelevo = [&](int k) { return !e->renderer.leve && Mat(k) != Mat::Water; };
+    auto chaveDe = [&](int k) { return "material:" + std::to_string(k) + (e->lowTextures ? ":meia" : ":cheia"); };
+    auto montar = [&](int k, GLuint cor, GLuint orm, GLuint normal) {
         MatParams mp = matParams(Mat(k));
         Material m;
-        // celular: ETC2, guardado comprimido (a versão muda a cada compilação: código novo = texturas novas)
-        const std::string nomeMat = "material:" + std::to_string(k);
-        const std::string chaveMat = nomeMat + ":" + std::to_string(t.w) + "x" + std::to_string(t.h);
-        const std::string versao = "@proc" + std::to_string(proceduralTextureVersion());
-        tx.rotulo = nomeMat + ":cor";
-        m.albedo = tx.doCache(chaveMat + ":cor", versao, true);
-        if (!m.albedo) m.albedo = tx.fromPixels(t.albedo.data(), t.w, t.h, 4, true, 0, chaveMat + ":cor", versao);
-        tx.rotulo = nomeMat + ":orm";
-        m.orm = tx.doCache(chaveMat + ":orm", versao, false);
-        if (!m.orm) m.orm = tx.fromPixels(t.orm.data(), t.w, t.h, 4, false, 0, chaveMat + ":orm", versao);
-        tx.rotulo = nomeMat + ":normal";
-        m.normal = tx.flatNormal();
-        if (!t.normal.empty() && !e->renderer.leve) {  // Leve: o shader não lê relevo (a água pega o dela logo abaixo)
-            m.normal = tx.doCache(chaveMat + ":normal", versao, false);
-            if (!m.normal) m.normal = tx.fromPixels(t.normal.data(), t.w, t.h, 4, false, 0, chaveMat + ":normal", versao);
-        }
+        m.albedo = cor; m.orm = orm; m.normal = normal;
         m.emissive = tx.white();
         m.roughness = mp.roughness; m.metallic = mp.metallic; m.mode = mp.mode; m.doubleSided = mp.doubleSided;
         if (Mat(k) == Mat::Water) {
@@ -166,6 +138,71 @@ void ensureBasics(Engine* e) {
             if (e->nivel >= 1 && e->renderer.loadTerrainLayers(kLayers, 7)) { m.mode = 3; m.roughness = 0.95f; }  // leve: terreno simples
         }
         e->mats[k] = e->renderer.createMaterial(m);
+    };
+    aberturaEtapa("texturas do mapa: lendo o cache");
+    std::vector<int> faltam;
+    for (int k = 0; k < int(Mat::Count); ++k) {
+        const std::string c = chaveDe(k);
+        Etc2Dados cor, orm, rel;
+        std::vector<uint8_t> marca;
+        bool tem = tx.lerCache(c + ":cor", versao, true, cor) && tx.lerCache(c + ":orm", versao, false, orm);
+        bool semRelevo = true;
+        if (tem && comRelevo(k)) {
+            semRelevo = CacheDisco::instance().ler(c + ":sem-relevo", versao, marca);
+            tem = semRelevo || tx.lerCache(c + ":normal", versao, false, rel);
+        }
+        if (!tem) { faltam.push_back(k); continue; }
+        const std::string nome = "material:" + std::to_string(k);
+        tx.rotulo = nome + ":cor";
+        const GLuint tCor = tx.fromEtc2(cor, true);
+        tx.rotulo = nome + ":orm";
+        const GLuint tOrm = tx.fromEtc2(orm, false);
+        tx.rotulo = nome + ":normal";
+        const GLuint tRel = semRelevo ? tx.flatNormal() : tx.fromEtc2(rel, false);
+        if (!tCor || !tOrm || !tRel) { faltam.push_back(k); continue; }  // a placa recusou: gera e manda descomprimida
+        montar(k, tCor, tOrm, tRel);
+    }
+    if (!faltam.empty()) {
+        aberturaEtapa("texturas do mapa: gerando");
+        pregenerateTextures(&faltam);  // todos os núcleos
+        aberturaEtapa("texturas do mapa: comprimindo");
+    }
+    // celular fraco: metade da resolução (1/4 da memória de vídeo)
+    auto half = [](const std::vector<uint8_t>& src, int w, int h) {
+        std::vector<uint8_t> out(size_t(w / 2) * (h / 2) * 4);
+        for (int y = 0; y < h / 2; ++y)
+            for (int x = 0; x < w / 2; ++x)
+                for (int c = 0; c < 4; ++c) {
+                    int a = src[((2 * y) * w + 2 * x) * 4 + c], b = src[((2 * y) * w + 2 * x + 1) * 4 + c];
+                    int d = src[((2 * y + 1) * w + 2 * x) * 4 + c], f = src[((2 * y + 1) * w + 2 * x + 1) * 4 + c];
+                    out[(size_t(y) * (w / 2) + x) * 4 + c] = uint8_t((a + b + d + f + 2) / 4);
+                }
+        return out;
+    };
+    for (int k : faltam) {
+        const TexData& t0 = proceduralTexture(Mat(k));
+        TexData small;
+        const bool shrink = e->lowTextures && t0.w >= 256 && t0.h >= 256;
+        if (shrink) {
+            small.w = t0.w / 2; small.h = t0.h / 2;
+            small.albedo = half(t0.albedo, t0.w, t0.h);
+            small.orm = half(t0.orm, t0.w, t0.h);
+            if (!t0.normal.empty()) small.normal = half(t0.normal, t0.w, t0.h);
+        }
+        const TexData& t = shrink ? small : t0;
+        // celular: ETC2, guardado comprimido para as próximas aberturas
+        const std::string nome = "material:" + std::to_string(k), c = chaveDe(k);
+        tx.rotulo = nome + ":cor";
+        const GLuint tCor = tx.fromPixels(t.albedo.data(), t.w, t.h, 4, true, 0, c + ":cor", versao);
+        tx.rotulo = nome + ":orm";
+        const GLuint tOrm = tx.fromPixels(t.orm.data(), t.w, t.h, 4, false, 0, c + ":orm", versao);
+        tx.rotulo = nome + ":normal";
+        GLuint tRel = tx.flatNormal();
+        if (comRelevo(k)) {
+            if (!t.normal.empty()) tRel = tx.fromPixels(t.normal.data(), t.w, t.h, 4, false, 0, c + ":normal", versao);
+            else CacheDisco::instance().gravar(c + ":sem-relevo", versao, "1", 1);  // (para não procurar à toa)
+        }
+        montar(k, tCor, tOrm, tRel);
     }
     // Leve e Padrão: a cópia das texturas na RAM sai (já estão na placa de vídeo; numa cena nova são refeitas)
     if (e->nivel <= 1) releaseProceduralTextures();

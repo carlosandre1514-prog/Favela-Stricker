@@ -14,8 +14,14 @@ Jogo de tiro em primeira pessoa **Polícia x Bandidos** no mapa da favela.
   `web/catalogo.js`; personagem com preço 0 já vem no armário de todo mundo: hoje só o **Rei Sombrio**, com que todo
   jogador começa; os outros vão de 250 a 2.500 moedas, e o Anúbis e o Faraó são os mais caros). As moedas ficam em cima, na tela
   inicial: o **+** abre a loja de moedas. Quantos quiserem podem usar o mesmo personagem, dos dois lados.
+- **Duas armas:** na partida a pessoa leva **2 armas**, em qualquer combinação (2 fuzis, fuzil e Sub 9mm, fuzil e
+  Doze...). Na loja de armas da base cada arma tem dois botões, **1ª arma** e **2ª arma**: compra (ou usa, se já
+  comprou) naquela vaga. A que sai fica comprada e volta de graça, e a arma do começo também; trocar uma arma de vaga
+  com a outra guarda as balas de cada uma. A troca rápida alterna as duas, e a que não está na mão vai nas costas,
+  também para quem vê pela rede (a da mão vai no pacote de 22 bytes; a outra, num evento `armas` que a 0.93 ignora).
 - **Gráficos:** 4 qualidades — Leve, Padrão, Intermediária e **Ultra** — que mudam só o mapa (texturas e modelos das construções, antisserrilhado, reflexos, visão). O jogo está **sem sombras** em todos os níveis. **Textura avançada** (Configurações → Gráficos; ligada de fábrica, mas **desligada nos celulares de até 4 GB**, como o Galaxy A14): personagem e arma sempre na qualidade máxima (texturas 2048 `_hd`), em qualquer nível.
 - **Texturas comprimidas (ETC2, APK):** na primeira vez o celular comprime cada textura (etcpak) e guarda o resultado em `shaders/cache`; nas próximas aberturas ela vai direto para a placa de vídeo, sem abrir o JPEG. Ocupa 1/8 da memória de vídeo (Leve com textura avançada: 21 MB em vez de 229 MB). Mapas de dados lisos (relevo e ORM de uma cor só) viram 1 pixel, e o Leve nem carrega mapa de relevo (o shader dele não usa). No site as texturas seguem descomprimidas.
+- **Abertura sem travar:** as texturas do mapa saem prontas do cache (a chave é o conteúdo do gerador e dos materiais, então só muda quando eles mudam, não a cada APK); no A14 a abertura cai de mais de 10 s para poucos segundos depois da primeira vez. O `EngineView` não deixa o Android esperar a montagem do motor (redimensionar, pausar e voltar ficam guardados até ela acabar), que era o que fazia aparecer "o jogo não está respondendo". Se o jogo fechar, o aviso da próxima abertura diz o motivo que o Android deu (travou, erro ou memória) e só baixa os gráficos quando foi memória.
 - **Configurações:** sensibilidade da câmera, da mira e da luneta; som e voz; **HUD editável** (arrastar cada botão,
   mudar o tamanho e a transparência).
 

@@ -71,6 +71,8 @@ jobs:
         run: SO_KIT=1 NIVEL=0 ./build/favela_testes shaders saida
       - name: Times (nome verde só nos colegas, tiro em colega sem dano)
         run: SO_NOMES=1 ./build/favela_testes shaders saida
+      - name: Duas armas (1ª e 2ª escolhidas na loja da base, qualquer combinação)
+        run: SO_DUAS_ARMAS=1 NIVEL=0 ./build/favela_testes shaders saida
       - name: Ressurgência online (mesma zona nos celulares, roupa de cada um da sala)
         run: SO_BR_ONLINE=1 ./build/favela_testes shaders saida
       - name: Memória no nível Leve (o mesmo mapa do APK)

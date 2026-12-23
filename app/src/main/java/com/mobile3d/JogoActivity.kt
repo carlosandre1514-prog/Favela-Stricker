@@ -57,6 +57,7 @@ class JogoActivity : Activity() {
     private var pedidoMicrofone: PermissionRequest? = null
     val diag by lazy { Diagnostico(this) }
     private var morteAnterior: String? = null   // rastro de quando o Android fechou o jogo da última vez
+    private var saidaAnterior: Diagnostico.Saida? = null  // o motivo (Android 11+)
     private var baixouQualidade = ""
 
     // ---------------- ciclo de vida ----------------
@@ -65,14 +66,23 @@ class JogoActivity : Activity() {
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         telaCheia()
         instalarRegistroDeErros()
-        // morreu na tela da última vez (falta de memória não deixa erro): guarda o rastro e baixa a qualidade
+        // morreu na tela da última vez (falta de memória não deixa erro): guarda o rastro e baixa a qualidade. Android
+        // 11+ diz o motivo: travou ("não está respondendo") não é memória (não baixa a qualidade); fechado por outro
+        // motivo que não é do jogo (atualização, a pessoa fechou pelo sistema...) nem avisa
         morteAnterior = diag.morteAnterior()
-        if (morteAnterior != null && nivelGrafico() > 0) {
+        saidaAnterior = if (morteAnterior != null) diag.ultimaSaida() else null
+        if (saidaAnterior?.semAviso == true) morteAnterior = null
+        if (morteAnterior != null && saidaAnterior?.memoria != false && nivelGrafico() > 0) {
             val antes = nivelGrafico()
             prefs.edit().putInt("nivel", antes - 1).apply()
             baixouQualidade = "A qualidade gráfica baixou de ${NOMES_NIVEL[antes]} para ${NOMES_NIVEL[antes - 1]}."
         }
         diag.fase = "preparando os arquivos"
+        // abrindo o motor: o rastro mostra também a parte (shaders, texturas do mapa...), lida do motor enquanto abre
+        diag.detalhe = {
+            if (!diag.fase.startsWith("abrindo o motor")) ""
+            else NativeBridge.nativeAberturaEtapa().let { if (it.isEmpty()) "" else " › $it" }
+        }
         diag.iniciar()
         val abertura = TextView(this).apply {
             text = "Preparando o jogo…"
@@ -90,10 +100,14 @@ class JogoActivity : Activity() {
         }.start()
     }
 
+    // Tela cheia. LAYOUT_*: o jogo ocupa a tela toda sempre, e a barra do Android, quando aparece (depois de uma
+    // janela, ou puxando da borda), fica por cima em vez de encolher o jogo: a tela do motor não muda de tamanho cada
+    // vez que a barra aparece ou some (cada mudança fazia o Android esperar o motor desenhar: ver EngineView).
     @Suppress("DEPRECATION")
     private fun telaCheia() {
         window.decorView.systemUiVisibility = View.SYSTEM_UI_FLAG_FULLSCREEN or View.SYSTEM_UI_FLAG_HIDE_NAVIGATION or
-            View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY or View.SYSTEM_UI_FLAG_LAYOUT_STABLE
+            View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY or View.SYSTEM_UI_FLAG_LAYOUT_STABLE or
+            View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN or View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION
     }
 
     override fun onWindowFocusChanged(hasFocus: Boolean) {
@@ -160,6 +174,7 @@ class JogoActivity : Activity() {
             ponte.mapaPronto = false
             ponte.carregandoMapa = false
             ponte.pronto = true
+            diag.registrar("motor aberto: ${NativeBridge.nativeAberturaTempos()}")  // quanto cada parte levou
             diag.fase = "motor pronto (menu sem mapa)"
         }
         motorView.afterFrame = { quadro -> depoisDoQuadro(quadro) }
@@ -404,13 +419,25 @@ class JogoActivity : Activity() {
     private fun mostrarUltimoErro() {
         val erro = if (arquivoErro.exists()) (try { arquivoErro.readText() } catch (_: Exception) { "" }).also { arquivoErro.delete() } else ""
         val morte = morteAnterior
+        val saida = saidaAnterior
         morteAnterior = null
         if (erro.isBlank() && morte == null) return
-        val titulo = if (erro.isNotBlank()) "O jogo fechou da última vez" else "O Android fechou o jogo da última vez"
-        val explica = if (erro.isNotBlank()) "Deu um erro." else "Quase sempre é falta de memória no celular."
+        val travou = erro.isBlank() && saida?.travou == true
+        val titulo = when {
+            erro.isNotBlank() || saida?.erro == true -> "O jogo fechou da última vez"
+            travou -> "O jogo travou da última vez"
+            else -> "O Android fechou o jogo da última vez"
+        }
+        val explica = when {
+            erro.isNotBlank() || saida?.erro == true -> "Deu um erro."
+            travou -> "O Android achou que o jogo não estava respondendo e fechou ele."
+            else -> "Quase sempre é falta de memória no celular."
+        }
         val info = "Favela Stricker ${versao()} · Android ${Build.VERSION.RELEASE} · ${Build.MANUFACTURER} ${Build.MODEL} · " +
-            "gráficos agora: ${NOMES_NIVEL[nivelGrafico()]}\n" + (if (erro.isNotBlank()) "\n$erro\n" else "") +
-            (if (morte != null) "\nO que o jogo fazia (rastro):\n$morte" else "")
+            "gráficos agora: ${NOMES_NIVEL[nivelGrafico()]}" + (if (saida != null) " · motivo: ${saida.nome}" else "") + "\n" +
+            (if (erro.isNotBlank()) "\n$erro\n" else "") +
+            (if (morte != null) "\nO que o jogo fazia (rastro):\n$morte" else "") +
+            (if (!saida?.pilhas.isNullOrBlank()) "\n\nOnde parou (Android):\n${saida?.pilhas}" else "")
         AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Dialog_Alert)
             .setTitle(titulo)
             .setMessage("$explica ${baixouQualidade}\nCopie e mande para o desenvolvedor:\n\n" + info.takeLast(3000))

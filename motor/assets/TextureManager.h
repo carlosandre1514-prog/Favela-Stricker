@@ -84,12 +84,16 @@ public:
     // Textura comprimida já guardada no celular (CacheDisco), pela mesma chave e origem de fromPixels: nem abre a
     // imagem. 0 = não tem (ou o motor não comprime: site)
     GLuint doCache(const std::string& chaveCache, const std::string& origem, bool srgb) {
-        if (!comprimir || !etc2Disponivel() || !CacheDisco::instance().ligado() || chaveCache.empty()) return 0;
-        std::vector<uint8_t> blob;
-        if (!CacheDisco::instance().ler("etc2:" + chaveCache + (srgb ? "#s" : "#l"), origem, blob)) return 0;
         Etc2Dados d;
-        if (!etc2Ler(blob.data(), blob.size(), d)) return 0;
-        return fromEtc2(d, srgb);
+        return lerCache(chaveCache, origem, srgb, d) ? fromEtc2(d, srgb) : 0;
+    }
+    // Só lê a textura comprimida guardada, sem enviar à placa (para conferir antes se todas as de um material
+    // estão lá). false = não tem (ou o motor não comprime: site)
+    bool lerCache(const std::string& chaveCache, const std::string& origem, bool srgb, Etc2Dados& d) const {
+        if (!comprimir || !etc2Disponivel() || !CacheDisco::instance().ligado() || chaveCache.empty()) return false;
+        std::vector<uint8_t> blob;
+        return CacheDisco::instance().ler("etc2:" + chaveCache + (srgb ? "#s" : "#l"), origem, blob) &&
+               etc2Ler(blob.data(), blob.size(), d);
     }
 
     // envia os níveis ETC2 (0 se a placa recusar: quem chamou manda descomprimida)

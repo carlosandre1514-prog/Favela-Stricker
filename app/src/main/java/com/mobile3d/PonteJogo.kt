@@ -7,7 +7,7 @@ import java.util.concurrent.TimeUnit
 
 // Ponte entre as telas (HTML em web/, o mesmo código do site) e o motor nativo.
 // O JavaScript chama estes métodos numa thread própria do WebView; o motor só pode ser usado na thread GL,
-// então os comandos vão por fila (queueEvent) e as leituras (HUD, loja, rede) vêm de cópias que a thread GL
+// então os comandos vão por fila (EngineView.tarefa) e as leituras (HUD, loja, rede) vêm de cópias que a thread GL
 // atualiza a cada quadro (JogoActivity.depoisDoQuadro).
 class PonteJogo(private val jogo: JogoActivity) {
     // estado lido pela thread GL a cada quadro
@@ -30,11 +30,13 @@ class PonteJogo(private val jogo: JogoActivity) {
 
     fun pegarOlhar(): Pair<Float, Float> = synchronized(olharLock) { val p = olharX to olharY; olharX = 0f; olharY = 0f; p }
 
-    private fun gl(bloco: () -> Unit) = jogo.motorView.queueEvent(bloco)
+    // na thread GL, na ordem; longa = trabalho de segundos (abrir o mapa: a tela do Android não espera por ele)
+    private fun gl(bloco: () -> Unit) = jogo.motorView.tarefa(false, Runnable { bloco() })
+    private fun glLonga(bloco: () -> Unit) = jogo.motorView.tarefa(true, Runnable { bloco() })
     // roda na thread GL e espera a resposta (no máximo 1 s)
     private fun <T> glEspera(padrao: T, bloco: () -> T): T {
         val tarefa = FutureTask(bloco)
-        jogo.motorView.queueEvent(tarefa)
+        jogo.motorView.tarefa(false, tarefa)
         return try { tarefa.get(1, TimeUnit.SECONDS) } catch (_: Exception) { padrao }
     }
     private fun texto(b: ByteArray) = String(b, Charsets.UTF_8)
@@ -55,14 +57,14 @@ class PonteJogo(private val jogo: JogoActivity) {
         if (mapaPronto || carregandoMapa) return
         carregandoMapa = true
         jogo.desenhar(true)
-        gl { jogo.abrirMapaDaPartida() }
+        glLonga { jogo.abrirMapaDaPartida() }
     }
     // o mesmo carregamento, mas por trás das telas do menu (sem desenhar): quando a pessoa aperta Jogar, o mapa
     // muitas vezes já está pronto. Se apertar antes de terminar, a tela de carregando só espera o que falta.
     @JavascriptInterface fun prepararMapa() {
         if (mapaPronto || carregandoMapa || !pronto) return
         carregandoMapa = true
-        gl { jogo.abrirMapaDaPartida() }
+        glLonga { jogo.abrirMapaDaPartida() }
     }
     @JavascriptInterface fun mapaPronto(): Boolean = mapaPronto
     @JavascriptInterface fun desenhar(on: Boolean) = jogo.desenhar(on)
@@ -102,8 +104,9 @@ class PonteJogo(private val jogo: JogoActivity) {
     // medidor: "fps|ms médio|pior ms" do último segundo
     @JavascriptInterface fun desempenho(): String = with(jogo.motorView) { "$medidorFps|$medidorMs|$medidorPior" }
     @JavascriptInterface fun loja(): String = lojaJson
-    @JavascriptInterface fun lojaComprar(item: Int): String = glEspera("") {
-        val msg = texto(NativeBridge.nativeShopBuy(item))
+    // vaga: 0 = 1ª arma, 1 = 2ª arma, -1 = o motor escolhe
+    @JavascriptInterface fun lojaComprar(item: Int, vaga: Int): String = glEspera("") {
+        val msg = texto(NativeBridge.nativeShopBuy(item, vaga))
         lojaJson = texto(NativeBridge.nativeShopJson())
         hudJson = texto(NativeBridge.nativeHudJson())
         msg

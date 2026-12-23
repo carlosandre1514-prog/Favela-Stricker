@@ -71,9 +71,10 @@ void setMaterialTextureDir(const char* dir);
 
 // Gera (uma vez, com cache) as texturas de um material
 const TexData& proceduralTexture(Mat m);
-// Gera de uma vez (em paralelo) as que ainda não estão prontas nem no cache em disco
-void pregenerateTextures();
-// muda a cada compilação (as texturas geradas pelo código guardadas no celular valem só para a mesma versão)
+// Gera de uma vez (em paralelo) as que ainda não estão prontas nem no cache em disco; quais: só esses materiais
+void pregenerateTextures(const std::vector<int>* quais = nullptr);
+// Versão das texturas geradas pelo código (as guardadas no celular valem só para a mesma versão): muda quando o
+// código ou as imagens das texturas mudam (MOTOR_CACHE_KEY: motor/CMakeLists.txt), não a cada compilação
 uint32_t proceduralTextureVersion();
 void releaseProceduralTextures();  // libera as cópias na RAM (a próxima proceduralTexture refaz/lê do cache)
 

@@ -2,6 +2,7 @@
 #include "platform/engine_c_api.h"
 #include "procgen/Mocap.h"
 #include <algorithm>
+#include <atomic>
 #include <chrono>
 #include <cstdio>
 #include <cstring>
@@ -84,7 +85,39 @@ void applyQualityLevel(Engine* e, int nivel, bool texturaAvancada) {
 }
 }  // namespace eng
 
+namespace eng {
+namespace {
+std::atomic<const char*> g_aberturaEtapa{""};
+const char* g_aberturaAnterior = nullptr;
+std::chrono::steady_clock::time_point g_aberturaT0;
+std::string g_aberturaTempos;
+}  // namespace
+bool g_aberturaAtiva = false;  // só engine_create marca etapas (ensureBasics também roda a cada mapa novo)
+void aberturaInicio() { g_aberturaTempos.clear(); g_aberturaAnterior = nullptr; g_aberturaEtapa.store(""); g_aberturaAtiva = true; }
+void aberturaEtapa(const char* etapa) {
+    if (!g_aberturaAtiva) return;
+    if (!etapa) g_aberturaAtiva = false;
+    const auto agora = std::chrono::steady_clock::now();
+    if (g_aberturaAnterior) {
+        char b[96];
+        std::snprintf(b, sizeof b, "%s%s %.2fs", g_aberturaTempos.empty() ? "" : " · ", g_aberturaAnterior,
+                      std::chrono::duration<float>(agora - g_aberturaT0).count());
+        g_aberturaTempos += b;
+    }
+    g_aberturaAnterior = etapa;
+    g_aberturaT0 = agora;
+    g_aberturaEtapa.store(etapa ? etapa : "");
+}
+const char* aberturaAtual() { return g_aberturaEtapa.load(); }
+const std::string& aberturaTempos() { return g_aberturaTempos; }
+}  // namespace eng
+
+const char* engine_abertura_etapa(void) { return eng::aberturaAtual(); }
+const char* engine_abertura_tempos(void) { return eng::aberturaTempos().c_str(); }
+
 Engine* engine_create(const char* shader_dir) {
+    eng::aberturaInicio();
+    eng::aberturaEtapa("cache");
     eng::CacheDisco::instance().configurar(std::string(shader_dir ? shader_dir : "") + "/cache");  // armas já prontas guardadas
     eng::TextureManager::instance().forgetAll();  // contexto GL novo: ids antigos não valem
     // texturas em ETC2 (1/8 da memória de vídeo): o celular comprime na primeira vez e guarda (SEM_ETC2=1 desliga)
@@ -102,12 +135,16 @@ Engine* engine_create(const char* shader_dir) {
     // Ultra: reflexo do ambiente mais nítido
     e->renderer.shadowSize = 64;
     e->renderer.envSize = nivel >= 3 ? 256 : eng::Renderer::kEnvSize;
-    if (!e->renderer.init(shader_dir)) { delete e; return nullptr; }
+    eng::aberturaEtapa("shaders");
+    if (!e->renderer.init(shader_dir)) { eng::aberturaEtapa(nullptr); delete e; return nullptr; }
+    eng::aberturaEtapa("partículas");
     if (e->particles.init(e->renderer)) e->renderer.particles = &e->particles;
     e->objects.reserve(Scene::kMaxObjects);
     eng::applyQualityLevel(e, nivel, avancada != 0);
+    eng::aberturaEtapa("animações");
     eng::loadMocapLibrary(std::string(shader_dir) + "/anim");  // animações capturadas (antes de criar personagens)
-    eng::ensureBasics(e);
+    eng::ensureBasics(e);  // (marca as etapas das texturas do mapa)
+    eng::aberturaEtapa(nullptr);
     return e;
 }
 

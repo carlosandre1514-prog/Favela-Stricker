@@ -24,7 +24,8 @@ struct Fighter {
     int skin = 0;                  // roupa (índice na lista do time)
     std::string weapon = "pistola";
     std::vector<int> owned;        // armas/roupas compradas (ids da loja)
-    // jogador: arma principal e secundária (troca rápida), balas de cada uma e granadas
+    // jogador: as 2 armas que carrega (1ª e 2ª: qualquer combinação, escolhidas na loja; troca rápida entre elas),
+    // balas de cada uma e granadas
     std::string primary, secondary;
     int slot = 0, mag[2] = {0, 0}, reserve[2] = {0, 0}, grenades = 2;
     int kits = 1;                  // kits médicos (até 3): usar leva 2,8 s e cura 70 (robô também usa)
@@ -52,6 +53,8 @@ struct Fighter {
     float netMorto = 0.f;
     int netShots = 0;
     std::string netWeapon;
+    std::string netWeapon2;        // a outra arma que carrega (aparece guardada no corpo)
+    bool netTem2 = false;          // o celular dele manda a outra arma (0.94+)
     std::map<std::string, std::string> gunSkins;  // online: skins das armas de outra pessoa (arma -> skin)
     glm::vec3 lastPos{0.f}, goal{0.f};
 };
@@ -153,7 +156,8 @@ void netEvent(Engine* e, const std::string& ev);       // evento recebido (dano,
 std::string shopLabel(Engine* e);            // botão perto de uma loja ("" = nenhuma)
 bool shopInteract(Engine* e);
 std::string shopJson(Engine* e);             // loja aberta: itens, preços, dinheiro ("" = nenhuma)
-std::string shopBuy(Engine* e, int item);
+// compra/usa: vaga 0 = 1ª arma, 1 = 2ª arma, -1 = escolhe sozinho (a que já carrega, a vaga livre ou a da mão)
+std::string shopBuy(Engine* e, int item, int vaga = -1);
 void shopClose(Engine* e);
 int playerFighter(Engine* e);
 void preloadMatchWeapons(Engine* e);  // todas as armas da partida (no carregamento do mapa)

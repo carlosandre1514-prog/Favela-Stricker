@@ -324,6 +324,11 @@ body.toque .so-teclado { display: none !important; }
   border: 2px solid rgba(255, 255, 255, 0.08); font-size: 13px; font-weight: 800; cursor: pointer; flex: none; }
 .linha-arma.sel { border-color: var(--azul-medio); background: #16233D; }
 .linha-arma img { width: 68px; height: 32px; object-fit: contain; }
+/* loja da partida: em qual das 2 armas a escolhida vai (1ª ou 2ª) */
+.vagas { display: flex; gap: 8px; }
+.vagas .btn { flex: 1 1 0; min-width: 0; height: auto; min-height: 48px; padding: 6px 10px; flex-direction: column; gap: 1px; line-height: 1.15; }
+.vagas .btn b { font-size: 13px; white-space: nowrap; }
+.vagas .btn small { font-size: 10.5px; font-weight: 600; opacity: .85; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 100%; }
 .barras { display: grid; grid-template-columns: 80px 1fr; gap: 6px 10px; align-items: center; font-size: 12px; color: var(--apagado); }
 .barras .t { height: 8px; border-radius: 4px; background: rgba(255, 255, 255, 0.12); overflow: hidden; }
 .barras .t i { display: block; height: 100%; border-radius: 4px; }

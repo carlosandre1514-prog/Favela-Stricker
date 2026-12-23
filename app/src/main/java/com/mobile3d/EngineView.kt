@@ -4,8 +4,11 @@ import android.app.Activity
 import android.opengl.EGL14
 import android.opengl.GLSurfaceView
 import android.os.Build
+import android.os.Handler
+import android.os.Looper
 import android.os.PerformanceHintManager
 import android.os.Process
+import android.view.SurfaceHolder
 import android.widget.Toast
 import javax.microedition.khronos.egl.EGLConfig
 import javax.microedition.khronos.opengles.GL10
@@ -41,6 +44,87 @@ class EngineView(activity: Activity, private val shaderDir: String, private val 
     // quando sobra tempo: menos engasgo nos picos e menos aquecimento (o celular não perde velocidade depois de
     // uns minutos de partida). Sem suporte no aparelho, nada muda.
     @Volatile private var dica: Any? = null  // PerformanceHintManager.Session (Any: a classe só existe no Android 12+)
+
+    // ---------------- a tela do Android nunca espera um trabalho demorado do motor ----------------
+    // Criar o motor e abrir o mapa levam segundos num celular fraco (Galaxy A14), na thread do desenho (GL). E algumas
+    // chamadas do GLSurfaceView seguram a thread principal (a da tela) até a thread GL responder: a mudança de tamanho
+    // da tela espera um quadro desenhado, a pausa e a volta esperam a thread GL parar ou voltar, a tela nova espera a
+    // thread GL pegar ela. Se uma delas cai no meio de um trabalho, a tela fica parada até ele acabar, o Android mostra
+    // "o app não está respondendo" e fecha o jogo. Era o que acontecia ao abrir: a janela "o Android fechou o jogo"
+    // sumia, a barra do Android escondia, a tela do motor mudava de tamanho no meio da criação do motor e travava (e na
+    // abertura seguinte a janela voltava: travava toda vez). Agora o que chega durante um trabalho fica guardado e é
+    // entregue no fim dele; e um trabalho não começa enquanto a tela espera a thread GL (a trava fecha essa corrida).
+    // Só a saída da tela (indo para o fundo) ainda espera: ali não há toque para o Android achar que travou.
+    private val trava = Any()
+    private var ocupado = false    // (trava) a thread GL está num trabalho demorado
+    private var esperando = false  // (trava) a thread principal está numa chamada do GLSurfaceView que espera a thread GL
+    private val principal = Handler(Looper.getMainLooper())
+    // guardados durante um trabalho (só na thread principal)
+    private var telaGuardada = false                // a tela nova (surfaceCreated)
+    private var tamanhoGuardado: IntArray? = null   // a mudança de tamanho (formato, largura, altura)
+    private var querPausa = false                   // o que a Activity pediu
+    private var pausado = false                     // o que o GLSurfaceView sabe
+
+    // thread principal: faz uma chamada do GLSurfaceView que espera a thread GL; false = há um trabalho (fica para o fim)
+    private fun semTrabalho(chamada: () -> Unit): Boolean {
+        val pode = synchronized(trava) { if (ocupado) false else { esperando = true; true } }
+        if (!pode) return false
+        try { chamada() } finally { synchronized(trava) { esperando = false } }
+        return true
+    }
+    // thread GL: true = pode começar um trabalho (até terminarTrabalho, o que a tela pedir fica guardado); false = a
+    // tela está esperando a thread GL agora (o trabalho fica para daqui a pouco)
+    private fun comecarTrabalho(): Boolean = synchronized(trava) { if (esperando) false else { ocupado = true; true } }
+    private fun terminarTrabalho() {
+        synchronized(trava) { ocupado = false }
+        principal.post { entregarGuardados() }
+    }
+    // thread principal: entrega, em ordem, o que chegou durante o trabalho (se outro trabalho já começou, espera ele)
+    private fun entregarGuardados() {
+        if (telaGuardada) { if (!semTrabalho { super.surfaceCreated(holder) }) return; telaGuardada = false }
+        tamanhoGuardado?.let { t -> if (!semTrabalho { super.surfaceChanged(holder, t[0], t[1], t[2]) }) return; tamanhoGuardado = null }
+        if (querPausa != pausado) {
+            val quer = querPausa
+            if (!semTrabalho { if (quer) super.onPause() else super.onResume() }) return
+            pausado = quer
+        }
+    }
+
+    override fun surfaceCreated(holder: SurfaceHolder) {
+        telaGuardada = true
+        entregarGuardados()
+    }
+    override fun surfaceChanged(holder: SurfaceHolder, format: Int, w: Int, h: Int) {
+        tamanhoGuardado = intArrayOf(format, w, h)
+        entregarGuardados()
+    }
+    override fun surfaceDestroyed(holder: SurfaceHolder) {
+        tamanhoGuardado = null
+        if (telaGuardada) { telaGuardada = false; return }  // o GLSurfaceView nem chegou a pegar esta tela
+        super.surfaceDestroyed(holder)  // (indo para o fundo: espera o trabalho acabar, se houver)
+    }
+    // Activity.onPause / onResume
+    override fun onPause() { querPausa = true; entregarGuardados() }
+    override fun onResume() { querPausa = false; entregarGuardados() }
+
+    // Tarefas das telas (PonteJogo), na thread GL, na ordem em que chegaram. longa = trabalho (abrir o mapa): se a tela
+    // está esperando a thread GL bem nessa hora, ela e as que chegarem depois esperam essa espera acabar.
+    private class Tarefa(val longa: Boolean, val r: Runnable)
+    private val fila = ArrayDeque<Tarefa>()  // só na thread GL
+    private var tentarDeNovo = false         // (thread GL)
+    fun tarefa(longa: Boolean, r: Runnable) = queueEvent { fila.addLast(Tarefa(longa, r)); rodarFila() }
+    private fun rodarFila() {
+        while (fila.isNotEmpty()) {
+            val t = fila.first()
+            if (t.longa && !comecarTrabalho()) {
+                // a tela está esperando a thread GL: assim que ela for atendida (a thread GL volta ao laço dela), tenta de novo
+                if (!tentarDeNovo) { tentarDeNovo = true; principal.post { queueEvent { tentarDeNovo = false; rodarFila() } } }
+                return
+            }
+            fila.removeFirst()
+            if (!t.longa) t.r.run() else try { t.r.run() } finally { terminarTrabalho() }
+        }
+    }
 
     override fun onDetachedFromWindow() {
         super.onDetachedFromWindow()
@@ -103,10 +187,8 @@ class EngineView(activity: Activity, private val shaderDir: String, private val 
                 try { EGL14.eglSwapInterval(EGL14.eglGetCurrentDisplay(), intervaloTroca) } catch (_: Exception) { usaTroca = false }
             }
 
-            // Criar o motor demora (no Galaxy A14, mais de 10 s). Enquanto isso a tela principal do Android fica
-            // esperando o 1º desenho (o GLSurfaceView segura a thread da tela no resize até um quadro terminar) e
-            // o Android mostra "o app não está respondendo" e fecha o jogo. Por isso: o 1º quadro só limpa a tela
-            // e volta na hora (libera a tela principal); o motor é criado num quadro seguinte, com o tamanho da tela já estável.
+            // Criar o motor demora (no Galaxy A14, segundos). O 1º quadro só limpa a tela e volta na hora; o motor é
+            // criado num quadro seguinte, com o tamanho da tela já estável e sem a tela esperando (ver comecarTrabalho).
             private var criar = 0          // 0 = motor pronto; 1 = falta criar (próximo quadro); 2 = 1º quadro (vazio)
             private var w0 = 0; private var h0 = 0
             private var mudou = 0L          // quando a tela mudou de tamanho pela última vez
@@ -134,17 +216,23 @@ class EngineView(activity: Activity, private val shaderDir: String, private val 
                 last = System.nanoTime()
             }
             override fun onDrawFrame(gl: GL10?) {
-                // 1º quadro, e enquanto a tela ainda está mudando de tamanho (o app ajusta a resolução logo ao abrir,
-                // e cada ajuste também espera um quadro): só limpa e volta rápido
-                if (criar == 2 || (criar == 1 && System.nanoTime() - mudou < 400_000_000L)) {
-                    android.opengl.GLES20.glClearColor(0.043f, 0.059f, 0.09f, 1f)
-                    android.opengl.GLES20.glClear(android.opengl.GLES20.GL_COLOR_BUFFER_BIT)
-                    criar = 1
-                    Thread.sleep(16)  // (sem girar à toa enquanto espera)
+                if (criar != 0) {
+                    // 1º quadro, enquanto a tela ainda está mudando de tamanho (o app ajusta a resolução logo ao abrir,
+                    // e cada ajuste também espera um quadro) e enquanto a tela espera a thread GL (comecarTrabalho):
+                    // só limpa e volta rápido. Criar o motor é trabalho (segundos no Galaxy A14).
+                    if (criar == 2 || System.nanoTime() - mudou < 400_000_000L || !comecarTrabalho()) {
+                        android.opengl.GLES20.glClearColor(0.043f, 0.059f, 0.09f, 1f)
+                        android.opengl.GLES20.glClear(android.opengl.GLES20.GL_COLOR_BUFFER_BIT)
+                        criar = 1
+                        Thread.sleep(16)  // (sem girar à toa enquanto espera)
+                        requestRender()
+                        return
+                    }
+                    criar = 0
+                    try { criarMotor() } finally { terminarTrabalho() }
                     requestRender()
                     return
                 }
-                if (criar == 1) { criar = 0; criarMotor(); requestRender(); return }
                 ajustarRitmo()
                 if (maxFps < 60 && !usaTroca) {  // limite de quadros: espera o resto do intervalo
                     val wait = 1_000_000_000L / maxFps - (System.nanoTime() - last)

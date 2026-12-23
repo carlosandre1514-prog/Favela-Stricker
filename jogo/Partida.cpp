@@ -1307,7 +1307,17 @@ void remoteUpdate(Engine* e, Fighter& f, float dt) {
     c.crouch = f.netCrouch;
     c.aimHold = f.netAim;
     c.viewPitch = f.netPitch;
-    if (f.netWeapon != f.weapon && knownGun(f.netWeapon)) {
+    // 0.94+: a da mão e a outra (guardada no corpo). Pelo servidor a da mão vem no pacote e a outra num evento
+    // ("armas"): na troca chega uma parte antes da outra e as duas ficam iguais um instante, aí espera a outra parte
+    if (f.netTem2 && knownGun(f.netWeapon)) {
+        const std::string outra = knownGun(f.netWeapon2) ? f.netWeapon2 : "";
+        if (f.netWeapon2 != f.netWeapon && (f.weapon != f.netWeapon || f.primary != f.netWeapon || f.secondary != outra)) {
+            f.weapon = f.primary = f.netWeapon;
+            f.secondary = outra;
+            f.slot = 0;
+            equipGun(e, f);
+        }
+    } else if (f.netWeapon != f.weapon && knownGun(f.netWeapon)) {  // versão mais velha: só a da mão
         f.weapon = f.netWeapon;
         if (f.weapon != f.primary && f.weapon != f.secondary) (f.weapon == "tt33" ? f.secondary : f.primary) = f.weapon;  // comprou outra
         equipGun(e, f);
@@ -1594,9 +1604,13 @@ std::string shopJson(Engine* e) {
         for (int g = 0; g < kGunCount; ++g) {
             const GunDef& d = kGuns[g];
             // qualquer arma nos dois lados (a loja da polícia também vende AK; a dos bandidos, M4)
-            const bool tem = d.price == 0 || owned(g) || f.primary == d.key || f.secondary == d.key;
+            // (a arma do começo e as que carrega não se pagam de novo)
+            const bool tem = d.price == 0 || owned(g) || f.primary == d.key || f.secondary == d.key || M.playerPrimary == d.key;
+            // vaga: em qual das 2 armas que carrega ela está (0 = 1ª, 1 = 2ª, -1 = não carrega)
+            const int vaga = f.primary == d.key ? 0 : f.secondary == d.key ? 1 : -1;
             // ficha da arma para a loja: dano, cadência e precisão (0 a 1) e tiros para abater (vida 100)
             items.push_back({{"id", g}, {"arma", d.key}, {"nome", d.name}, {"preco", d.price}, {"tem", tem}, {"usando", f.weapon == d.key},
+                             {"vaga", vaga},
                              {"dano", int(d.dmg)}, {"cabeca", int(std::round(d.dmg * 2.5f))}, {"pente", d.mag},
                              {"tiros", int(std::ceil(100.f / d.dmg))}, {"cadencia_s", std::round(10.f / d.interval) / 10.f},
                              {"barra_dano", std::min(1.f, d.dmg / 40.f)}, {"barra_cadencia", std::min(1.f, (1.f / d.interval) / 10.f)},
@@ -1608,10 +1622,16 @@ std::string shopJson(Engine* e) {
                          {"qtd", f.kits}, {"max", kKitsMax}});
     }
     j["itens"] = items;
+    // as 2 armas que carrega (a loja mostra o que cada vaga troca)
+    json vagas = json::array();
+    for (const std::string* k : {&f.primary, &f.secondary})
+        vagas.push_back(knownGun(*k) ? json{{"arma", *k}, {"nome", gunOf(*k).name}} : json{{"arma", ""}, {"nome", ""}});
+    j["vagas"] = vagas;
+    j["na_mao"] = f.slot;
     return j.dump();
 }
 
-std::string shopBuy(Engine* e, int item) {
+std::string shopBuy(Engine* e, int item, int vaga) {
     TeamMatch& M = matchOf(e);
     int pf = playerFighter(e);
     if (pf < 0 || M.openShop < 0) return "Loja fechada";
@@ -1633,21 +1653,49 @@ std::string shopBuy(Engine* e, int item) {
     if (item < 0 || item >= kGunCount) return "Item inválido";  // (roupa não se compra mais aqui: é no armário)
     const int price = kGuns[item].price;
     const std::string name = kGuns[item].name;
-    bool has = price == 0 || std::find(f.owned.begin(), f.owned.end(), item) != f.owned.end();
+    // já é dela: comprada nesta partida, a arma do começo ou uma das 2 que carrega (só muda de vaga)
+    const std::string chave = kGuns[item].key;
+    bool has = price == 0 || std::find(f.owned.begin(), f.owned.end(), item) != f.owned.end() || chave == f.primary ||
+               chave == f.secondary || chave == M.playerPrimary;
     if (!has) {
         if (f.money < price) return "Dinheiro insuficiente: faltam $" + std::to_string(price - f.money);
         f.money -= price;
         f.owned.push_back(item);
     }
-    // fuzil vai para a arma principal, pistola para a segunda; já vem com pente e reserva cheios
+    // Leva 2 armas, qualquer combinação (2 fuzis, fuzil e Sub, fuzil e Doze...): a pessoa escolhe a vaga (1ª ou 2ª
+    // arma). Sem vaga: a que já carrega, senão a vaga livre, senão a da mão. A arma nova vem com pente e reserva
+    // cheios; a que sai da vaga continua comprada (volta de graça). Trocar as duas de vaga mantém as balas de cada.
     const GunDef& g = kGuns[item];
-    const int slot = std::string(g.key) == "tt33" && !f.primary.empty() && f.primary != g.key ? 1 : 0;
-    (slot ? f.secondary : f.primary) = g.key;
-    f.slot = slot;
-    f.weapon = g.key;
-    f.mag[slot] = g.mag; f.reserve[slot] = g.reserve;
+    const std::string key = g.key;
+    if (const int ci = charIndexOfRoot(e, f.root); ci >= 0 && !f.dead) {  // as balas da arma da mão (ela pode mudar de vaga)
+        f.mag[f.slot] = e->characters[ci].ammo;
+        f.reserve[f.slot] = e->characters[ci].reserve;
+    }
+    if (vaga != 0 && vaga != 1)
+        vaga = f.primary == key ? 0 : f.secondary == key ? 1 : f.secondary.empty() ? 1 : f.slot;
+    std::string& aqui = vaga ? f.secondary : f.primary;
+    std::string& outra = vaga ? f.primary : f.secondary;
+    if (aqui != key) {
+        if (outra == key) {  // já carrega na outra vaga: as duas trocam de lugar (cada uma com as suas balas)
+            std::swap(f.primary, f.secondary);
+            std::swap(f.mag[0], f.mag[1]);
+            std::swap(f.reserve[0], f.reserve[1]);
+        } else {
+            aqui = key;
+            f.mag[vaga] = g.mag; f.reserve[vaga] = g.reserve;
+        }
+    }
+    if (f.primary.empty()) {  // (nunca fica só com a 2ª: ela passa a ser a 1ª)
+        std::swap(f.primary, f.secondary);
+        std::swap(f.mag[0], f.mag[1]);
+        std::swap(f.reserve[0], f.reserve[1]);
+        vaga = 0;
+    }
+    f.slot = vaga;
+    f.weapon = key;
+    if (const int ci = charIndexOfRoot(e, f.root); ci >= 0) e->characters[ci].kitUso = -1.f;  // pegar arma guarda o kit
     equipGun(e, f);
-    return (has ? "Usando: " : "Comprou: ") + name + "  (💰 $" + std::to_string(f.money) + ")";
+    return (has ? "" : "Comprou: ") + name + (vaga ? " na 2ª arma" : " na 1ª arma") + "  (💰 $" + std::to_string(f.money) + ")";
 }
 
 void teamLoadout(Engine* e, int team, int skin, const std::string& primary, const std::string& secondary) {
@@ -1680,12 +1728,13 @@ bool teamEquip(Engine* e, const std::string& gun) {
     if (!M.active || M.aquecimento <= 0.f || pf < 0 || !knownGun(gun) || gun == "tt33") return false;
     Fighter& f = M.f[pf];
     M.playerPrimary = gun;
+    if (f.secondary == gun) f.secondary = f.primary;  // era a 2ª: as duas trocam de lugar
     f.primary = gun;
     f.slot = 0;
     f.weapon = gun;
     const GunDef& g = gunOf(gun);
     f.mag[0] = g.mag; f.reserve[0] = g.reserve;
-    if (f.secondary == gun) f.secondary = "";
+    if (!f.secondary.empty()) { const GunDef& g2 = gunOf(f.secondary); f.mag[1] = g2.mag; f.reserve[1] = g2.reserve; }
     equipGun(e, f);
     e->game.message = std::string("Equipado: ") + g.name;
     return true;
@@ -1910,7 +1959,8 @@ std::string netCollect(Engine* e) {
         glm::vec3 vel(0.f);
         if (g->rigidBody && g->rigidBody->body) { btVector3 lv = g->rigidBody->body->getLinearVelocity(); vel = {lv.x(), lv.y(), lv.z()}; }
         out[f.netId] = {{"p", {r2(p.x), r2(p.y), r2(p.z)}}, {"y", r2(std::atan2(fw.x, fw.z))}, {"pi", r2(c.viewPitch)},
-                        {"c", c.crouch}, {"a", c.aimHold || c.aimTimer > 0.f}, {"w", f.weapon}, {"v", !f.dead}, {"n", c.shots},
+                        {"c", c.crouch}, {"a", c.aimHold || c.aimTimer > 0.f}, {"w", f.weapon},
+                        {"w2", f.weapon == f.primary ? f.secondary : f.primary}, {"v", !f.dead}, {"n", c.shots},
                         {"j", c.airborne}, {"r", c.reloadTimer > 0.f}, {"f", f.fora}, {"k", c.kitUso >= 0.f},
                         {"vel", {r2(vel.x), r2(vel.y), r2(vel.z)}}};
     }
@@ -1935,6 +1985,7 @@ void netApply(Engine* e, const std::string& states) {
         f.netAim = st.value("a", false);
         f.netAlive = st.value("v", true);
         f.netWeapon = st.value("w", f.netWeapon);
+        if (auto w2 = st.find("w2"); w2 != st.end() && w2->is_string()) { f.netWeapon2 = w2->get<std::string>(); f.netTem2 = true; }
         f.netAir = st.value("j", false);
         f.netReload = st.value("r", false);
         f.netKit = st.value("k", false);
@@ -2004,6 +2055,12 @@ void netEvent(Engine* e, const std::string& evJson) {
         if (e->scene.get(n.h)) e->game.spawned.push_back(n.h);
         M.nades.push_back(n);
         e->lastError.clear();
+    } else if (t == "armas") {  // 0.94+: a outra arma de quem joga em outro celular (guardada no corpo)
+        int i = fighterByNet(M, ev.value("id", ""));
+        auto w2 = ev.find("w2");
+        if (i < 0 || !M.f[i].remote || w2 == ev.end() || !w2->is_string()) return;
+        M.f[i].netWeapon2 = w2->get<std::string>();
+        M.f[i].netTem2 = true;
     } else if (t == "saiu") {  // a pessoa saiu da sala: o corpo some
         int i = fighterByNet(M, ev.value("id", ""));
         if (i < 0 || !M.f[i].remote) return;

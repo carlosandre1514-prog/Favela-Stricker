@@ -1,13 +1,17 @@
 package com.mobile3d
 
 // Funções nativas do Favela Stricker (libmobile3d.so: o motor + o jogo). Só o que o jogo usa, sem editor.
-// Chamar SEMPRE na thread GL (GLSurfaceView.queueEvent / onDrawFrame).
+// Chamar SEMPRE na thread GL (EngineView.tarefa / onDrawFrame), menos as marcadas.
 object NativeBridge {
     init { System.loadLibrary("mobile3d") }
 
     // motor
     @JvmStatic external fun nativeSetCrashFile(path: String)  // registro de travamento do motor (ver JogoActivity)
     @JvmStatic external fun nativeCreate(shaderDir: String): Boolean  // cria o motor e liga o jogo nele
+    // abertura do motor: a parte em andamento (pode chamar de qualquer thread, até durante o nativeCreate) e quanto
+    // cada parte levou (na thread GL, depois do nativeCreate)
+    @JvmStatic external fun nativeAberturaEtapa(): String
+    @JvmStatic external fun nativeAberturaTempos(): String
     @JvmStatic external fun nativeDestroy()
     @JvmStatic external fun nativeResize(w: Int, h: Int)
     @JvmStatic external fun nativeFrame(dt: Float)
@@ -42,7 +46,7 @@ object NativeBridge {
     @JvmStatic external fun nativeEquip(gun: String): Boolean
     @JvmStatic external fun nativeHudJson(): ByteArray
     @JvmStatic external fun nativeShopJson(): ByteArray
-    @JvmStatic external fun nativeShopBuy(item: Int): ByteArray
+    @JvmStatic external fun nativeShopBuy(item: Int, vaga: Int): ByteArray  // vaga: 0 = 1ª arma, 1 = 2ª, -1 = sozinho
     @JvmStatic external fun nativeShopClose()
     @JvmStatic external fun nativeNetRoster(host: Boolean, id: ByteArray, roster: ByteArray)
     @JvmStatic external fun nativeNetCollect(): ByteArray

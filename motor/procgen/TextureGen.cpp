@@ -1012,14 +1012,15 @@ glm::vec4 muralUV(int i) {
 }
 
 // Cache em disco (shaders/cache): da 2ª abertura em diante as texturas não são geradas de novo.
-// A chave muda a cada compilação (código novo = texturas novas).
+// A chave é MOTOR_CACHE_KEY (o conteúdo do código e das imagens das texturas, calculado pelo CMake; no site, a
+// versão do site); sem ela, muda a cada compilação.
 static std::string cachePath(Mat m) {
     if (gTexDir.empty() || (m != Mat::Mural && m != Mat::Graffiti)) return "";  // só as demoradas (o resto é rápido)
     return gTexDir + "/../cache/tex_" + std::to_string(int(m)) + ".bin";
 }
 static uint32_t cacheKey() {
     uint32_t h = 2166136261u;
-#ifdef MOTOR_CACHE_KEY  // site: a mesma chave no motor do PC (que gera o cache no build) e no do navegador
+#ifdef MOTOR_CACHE_KEY  // (o CMake sempre define; o site passa a mesma no motor do PC e no do navegador)
     for (const char* p = MOTOR_CACHE_KEY; *p; ++p) h = (h ^ uint8_t(*p)) * 16777619u;
 #else
     for (const char* p = __DATE__ __TIME__; *p; ++p) h = (h ^ uint8_t(*p)) * 16777619u;
@@ -1068,11 +1069,13 @@ const TexData& proceduralTexture(Mat m) {
 
 void releaseProceduralTextures() { for (TexData& t : gCache) t = TexData{}; }
 
-void pregenerateTextures() {
+void pregenerateTextures(const std::vector<int>* quais) {
     // as que faltam (sem cache) são geradas em paralelo, uma por núcleo
     std::vector<int> todo;
-    for (int k = 0; k < int(Mat::Count); ++k)
+    for (int k = 0; k < int(Mat::Count); ++k) {
+        if (quais && std::find(quais->begin(), quais->end(), k) == quais->end()) continue;
         if (gCache[k].albedo.empty() && !loadCached(Mat(k), gCache[k])) todo.push_back(k);
+    }
     if (todo.empty()) return;
     // as mais demoradas primeiro
     std::stable_sort(todo.begin(), todo.end(), [](int a, int b) {

@@ -787,7 +787,9 @@ function atualizarLojaPartida(redesenhar) {
   const iconeDe = (it, tam) => (ICONE[it.arma] || '').replace(/width="24" height="24"/, `width="${tam}" height="${tam}"`);
   const img = (it) => (consumivel(it) ? '' : `armas/${it.arma}${conta.skinArma(it.arma) ? '_' + conta.skinArma(it.arma) : ''}.png`);
   $('#lp-lista', el).innerHTML = itens.map((it) => {
-    const estado = it.usando ? '<span class="azul" style="font-size:12px">usando</span>'
+    // as 2 armas que leva aparecem como 1ª e 2ª (a da mão em destaque)
+    const estado = it.vaga === 0 || it.vaga === 1 ? `<span class="${it.usando ? 'azul' : 'verde'}" style="font-size:12px">${it.vaga + 1}ª arma${it.usando ? ' · mão' : ''}</span>`
+      : it.usando ? '<span class="azul" style="font-size:12px">usando</span>'
       : it.tem ? '<span class="verde" style="font-size:12px">sua</span>'
       : `<span style="color:${din >= it.preco ? '#86EFAC' : '#FCA5A5'}">$ ${fmt(it.preco)}</span>`;
     const icone = consumivel(it) ? `<span style="width:68px;display:flex;justify-content:center">${iconeDe(it, 24)}</span>` : `<img src="${img(it)}" alt="">`;
@@ -809,16 +811,28 @@ function atualizarLojaPartida(redesenhar) {
   let botao;
   if (consumivel(it)) botao = it.qtd >= it.max ? `<button class="btn btn-escuro" disabled>JÁ TEM ${it.max} ${it.arma === 'kit' ? 'KITS' : 'GRANADAS'}</button>`
     : din >= it.preco ? `<button class="btn btn-ouro" id="lp-acao">COMPRAR POR $ ${fmt(it.preco)}</button>` : `<button class="btn" disabled style="background:#4B1D1D;color:#FCA5A5">FALTAM $ ${fmt(it.preco - din)}</button>`;
-  else if (it.usando) botao = '<button class="btn btn-escuro" disabled>USANDO</button>';
-  else if (it.tem) botao = '<button class="btn btn-azul" id="lp-acao">USAR</button>';
-  else if (din >= it.preco) botao = `<button class="btn btn-ouro" id="lp-acao">COMPRAR POR $ ${fmt(it.preco)}</button>`;
-  else botao = `<button class="btn" disabled style="background:#4B1D1D;color:#FCA5A5;font-weight:800">FALTAM $ ${fmt(it.preco - din)}</button>`;
+  else if (!it.tem && din < it.preco) botao = `<button class="btn" disabled style="background:#4B1D1D;color:#FCA5A5;font-weight:800">FALTAM $ ${fmt(it.preco - din)}</button>`;
+  else {
+    // arma: vai na 1ª ou na 2ª arma (leva 2, qualquer combinação: 2 fuzis, fuzil e Sub, fuzil e Doze...)
+    const vagas = j.vagas || [];
+    botao = `<div class="vagas">${[0, 1].map((v) => {
+      const atual = vagas[v] || {};
+      const aqui = it.vaga === v, naMao = aqui && it.usando;
+      const titulo = naMao ? `${v + 1}ª ARMA ✓` : aqui ? `PEGAR A ${v + 1}ª ARMA` : it.vaga === 1 - v ? `PÔR NA ${v + 1}ª ARMA`
+        : `${it.tem ? 'USAR' : 'COMPRAR'} NA ${v + 1}ª ARMA`;
+      const sub = naMao ? 'está na mão' : aqui ? 'está guardada' : it.vaga === 1 - v ? `troca de lugar com a ${atual.nome || 'outra'}`
+        : atual.arma ? `no lugar da ${atual.nome}` : 'vaga livre';
+      const cor = naMao ? 'btn-escuro' : it.tem ? 'btn-azul' : 'btn-ouro';
+      return `<button class="btn ${cor}" data-vaga="${v}"${naMao ? ' disabled' : ''}><b>${titulo}</b><small>${esc(sub)}</small></button>`;
+    }).join('')}</div>`;
+  }
   det.innerHTML = `<div class="linha"><span class="bebas cresce" style="font-size:34px">${esc(it.nome.toUpperCase())}</span>
       <span style="font-weight:800;font-size:16px;color:${it.tem ? '#93C5FD' : din >= it.preco ? '#86EFAC' : '#FCA5A5'}">${it.tem && !consumivel(it) ? 'SUA' : '$ ' + fmt(it.preco)}</span></div>
     <div class="previa">${consumivel(it) ? iconeDe(it, 90) : `<img src="${img(it)}" alt="${esc(it.nome)}">`}</div>
     <span class="dica">${esc(ficha)}</span>${barras}${botao}`;
   const acao = $('#lp-acao', det);
-  if (acao) acao.onclick = () => { aviso(motor.lojaComprar(it.id) || 'Pronto'); atualizarLojaPartida(true); };
+  if (acao) acao.onclick = () => { aviso(motor.lojaComprar(it.id, -1) || 'Pronto'); atualizarLojaPartida(true); };
+  for (const b of $$('[data-vaga]', det)) b.onclick = () => { aviso(motor.lojaComprar(it.id, Number(b.dataset.vaga)) || 'Pronto'); atualizarLojaPartida(true); };
 }
 
 // ---------------- editor do HUD: arrastar, tamanho e transparência de cada botão ----------------
@@ -914,13 +928,16 @@ function ligarAoVivo(s, time, br = false) {
   const base = SERVIDOR.replace(/^http/, 'ws');
   const url = `${base}/partida?sala=${encodeURIComponent(s.codigo)}&id=${encodeURIComponent(fb.uid)}&time=${time}&v=${PROTO.VERSAO}${br ? '&modo=br' : ''}&plat=${PLATAFORMA}`;
   let vagas = {};  // número da vaga no pacote -> id da pessoa (o servidor manda quando alguém entra ou sai)
+  // a 2ª arma (a guardada no corpo) vai num evento "armas": o pacote de 22 bytes só leva a da mão (e a 0.93
+  // ignora o evento). Manda quando muda e de novo quando alguém entra na sala (null = mandar de novo)
+  let w2Enviada = null;
   let tentativas = 0, abriuUmaVez = false;
   const inicio = Date.now();
   const conectar = () => {
     if (!partida || viaFirebase) return;
     ws = new WebSocket(url);
     ws.binaryType = 'arraybuffer';
-    ws.onopen = () => { tentativas = 0; abriuUmaVez = true; status('ao vivo', true); };
+    ws.onopen = () => { tentativas = 0; abriuUmaVez = true; w2Enviada = null; status('ao vivo', true); };
     // ping: o servidor devolve só para quem mandou ({"k":"pg"}); mede ida e volta
     clearInterval(pingTimer);
     pingTimer = setInterval(() => { if (ws && ws.readyState === 1) ws.send(JSON.stringify({ k: 'pg', t: performance.now(), de: fb.uid })); }, 2000);
@@ -936,7 +953,7 @@ function ligarAoVivo(s, time, br = false) {
       try {
         const j = JSON.parse(ev.data);
         if (j.k === 'pg') { if (j.de === fb.uid) pingMs = performance.now() - j.t; return; }
-        if (j.k === 'vagas') vagas = j.d || {};
+        if (j.k === 'vagas') { vagas = j.d || {}; w2Enviada = null; }
         else if (j.k === 'ev') motor.redeEvento(JSON.stringify(j.d));
       } catch (_) {}
     };
@@ -957,11 +974,15 @@ function ligarAoVivo(s, time, br = false) {
     if (!ws || ws.readyState !== 1) return;
     try {
       const st = JSON.parse(motor.redeColetar() || '{}');
-      const meu = st[fb.uid] || Object.values(st)[0];
+      const id = st[fb.uid] ? fb.uid : Object.keys(st)[0], meu = st[id];
       if (meu) {
         const b = PROTO.codificarEstado(meu), agora = Date.now();
         const igual = ultimoEstado && ultimoEstado.length === b.length && ultimoEstado.every((x, i) => x === b[i]);
         if ((!igual || agora - ultimoEnvio >= 250) && ws.bufferedAmount < 32768) { ws.send(b); ultimoEstado = b; ultimoEnvio = agora; }
+        if (typeof meu.w2 === 'string' && meu.w2 !== w2Enviada && ws.bufferedAmount < 32768) {
+          ws.send(JSON.stringify({ k: 'ev', d: { t: 'armas', id, w2: meu.w2 } }));
+          w2Enviada = meu.w2;
+        }
       }
     } catch (_) {}
     try { for (const e of JSON.parse(motor.redeEventos() || '[]')) ws.send(JSON.stringify({ k: 'ev', d: e })); } catch (_) {}
@@ -1136,7 +1157,7 @@ function abrirEquipamento() {
   const c = html(`<div class="camada fixo" id="equipamento"><div class="janela equipamento">
     <div class="linha" style="align-items:center;gap:10px"><span class="bebas" style="font-size:30px">EQUIPAMENTO</span>
       <span class="dica cresce" id="eq-tempo"></span><button class="voltar" id="eq-fechar" aria-label="Fechar">${ICONE.fechar}</button></div>
-    <span class="dica" style="font-size:11px;font-weight:800;letter-spacing:2px">ARMA PRINCIPAL</span>
+    <span class="dica" style="font-size:11px;font-weight:800;letter-spacing:2px">1ª ARMA <span style="font-weight:600;letter-spacing:0">· a 2ª você escolhe na loja de armas da base</span></span>
     <div class="equip-grade" id="eq-armas"></div>
     <div class="linha equip-fixos"><span>+ 2 granadas</span><span class="cresce"></span>
       <button class="btn btn-ouro" id="eq-ok">PRONTO</button></div>

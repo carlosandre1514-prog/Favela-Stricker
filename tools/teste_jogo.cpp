@@ -96,7 +96,8 @@ int main(int argc, char** argv) {
 
     auto tCreate = std::chrono::steady_clock::now();
     Engine* e = jogo_criar(argv[1]);  // motor + o jogo ligado nele
-    std::printf("motor iniciado em %.2f s\n", std::chrono::duration<float>(std::chrono::steady_clock::now() - tCreate).count());
+    std::printf("motor iniciado em %.2f s (%s)\n", std::chrono::duration<float>(std::chrono::steady_clock::now() - tCreate).count(),
+                engine_abertura_tempos());
     if (!e) { std::printf("engine_create falhou (shaders?)\n"); return 1; }
     engine_set_target_fbo(e, g_fbo);
     engine_resize(e, W, H);
@@ -262,6 +263,33 @@ int main(int argc, char** argv) {
         const glm::vec3 bp = E->scene.get(M.f[bi].root)->transform.position;
         std::printf("  beto pela rede: a %.2f m de onde mandou\n", glm::length(bp - glm::vec3(pp[0] + 3.f, pp[1], pp[2])));
         if (glm::length(bp - glm::vec3(pp[0] + 3.f, pp[1], pp[2])) > 1.f) { std::printf("  [ERRO] o de outro celular não segue a rede\n"); ++g_fail; }
+        {   // as 2 armas pela rede: a da mão (w) e a outra (w2, guardada no corpo); sem w2 (versão velha), só a da mão
+            json st2 = st;
+            st2["beto"]["w"] = "ak47"; st2["beto"]["w2"] = "doze";
+            jogo_rede_aplicar(e, st2.dump().c_str());
+            frames(e, 3, 1.f / 30.f);
+            const eng::Fighter& b = M.f[bi];
+            std::printf("  beto pela rede com 2 armas: mão %s, guardada %s\n", b.weapon.c_str(), b.secondary.c_str());
+            if (b.weapon != "ak47" || b.primary != "ak47" || b.secondary != "doze") { std::printf("  [ERRO] a 2ª arma não chegou pela rede\n"); ++g_fail; }
+            const int pj = eng::playerFighter(E);
+            M.f[pj].secondary = "doze";
+            const json col = json::parse(std::string(jogo_rede_coletar(e)));
+            const std::string w2 = col.contains("eu") ? col["eu"].value("w2", "?") : "?";
+            std::printf("  eu mando: mão %s, guardada %s\n", col.contains("eu") ? col["eu"].value("w", "?").c_str() : "?", w2.c_str());
+            if (w2 != "doze") { std::printf("  [ERRO] a 2ª arma não vai pela rede\n"); ++g_fail; }
+            M.f[pj].secondary = "";
+            // pelo servidor: a da mão no pacote (sem w2) e a outra no evento "armas"; na troca chega uma parte antes
+            jogo_rede_evento(e, json{{"t", "armas"}, {"id", "beto"}, {"w2", "ak47"}}.dump().c_str());
+            frames(e, 2, 1.f / 30.f);
+            const bool esperou = b.weapon == "ak47" && b.secondary == "doze";  // (as duas iguais um instante: espera)
+            json st3 = st;
+            st3["beto"]["w"] = "doze";
+            st3["beto"].erase("w2");
+            jogo_rede_aplicar(e, st3.dump().c_str());
+            frames(e, 3, 1.f / 30.f);
+            std::printf("  beto trocou (evento + pacote): mão %s, guardada %s%s\n", b.weapon.c_str(), b.secondary.c_str(), esperou ? "" : " (não esperou a outra parte)");
+            if (!esperou || b.weapon != "doze" || b.secondary != "ak47") { std::printf("  [ERRO] a troca pelo servidor\n"); ++g_fail; }
+        }
         jogo_rede_evento(e, json{{"t", "abate"}, {"v", "beto"}, {"a", "duda"}, {"arma", "AK-47"}}.dump().c_str());
         st["beto"]["v"] = false;
         jogo_rede_aplicar(e, st.dump().c_str());
@@ -730,7 +758,7 @@ int main(int argc, char** argv) {
             auto lj = nlohmann::json::parse(loja.empty() ? "{}" : loja);
             std::printf("  loja: %s, %zu itens\n", lj.value("loja", "?").c_str(), lj.contains("itens") ? lj["itens"].size() : 0);
             if (!lj.contains("itens") || lj["itens"].size() < 3) { std::printf("  [ERRO] loja vazia\n"); ++g_fail; }
-            std::printf("  granada: %s\n", jogo_loja_comprar(e, 200));
+            std::printf("  granada: %s\n", jogo_loja_comprar(e, 200, -1));
             jogo_loja_fechar(e);
         }
         save(out, "40_partida.png");
@@ -2120,6 +2148,100 @@ int main(int argc, char** argv) {
     // Kit médico (SO_KIT=1; FP=1 primeira pessoa; NIVEL): o jogador ferido usa o kit (fotos kit_<fase>.png durante a
     // animação: de frente em terceira pessoa ou pelo olho), cura 70 e gasta o kit; atirar no meio guarda sem curar; um
     // robô ferido e sem inimigo à vista usa o dele sozinho. Os robôs vão para longe (não atrapalham)
+    if (std::getenv("SO_DUAS_ARMAS")) {  // leva 2 armas, qualquer combinação, escolhidas na loja da base (1ª e 2ª arma)
+        using nlohmann::json;
+        eng::Engine* E = reinterpret_cast<eng::Engine*>(e);
+        abrirPartida();
+        engine_set_quality(e, std::getenv("NIVEL") ? std::atoi(std::getenv("NIVEL")) : 2);
+        engine_set_time_of_day(e, 10.f);
+        jogo_escolhas(e, 0, 2, "m4a1", "");
+        engine_set_first_person(e, 0);
+        engine_set_play(e, 1);
+        frames(e, 30, 1.f / 30.f);
+        eng::TeamMatch& M = eng::matchOf(E);
+        const int pf = eng::playerFighter(E);
+        if (pf < 0 || E->player < 0) { std::printf("  [ERRO] sem jogador\n"); return 1; }
+        for (eng::Fighter& b : M.f)  // robôs longe (nada de tiro no meio do teste)
+            if (b.bot)
+                if (eng::GameObject* g = E->scene.get(b.root)) {
+                    g->transform.setPosition(glm::vec3(400.f + float(&b - &M.f[0]) * 80.f, 60.f, 400.f));
+                    if (g->rigidBody) { E->physics.syncFromTransform(*g->rigidBody); E->physics.setEnabled(*g->rigidBody, false); }
+                    b.target = -1; b.path.clear();
+                }
+        frames(e, 5, 1.f / 30.f);
+        eng::Fighter& f = M.f[pf];
+        engine_interact(e);  // (nasce na base, perto da loja)
+        if (M.openShop < 0) { std::printf("  [ERRO] a loja não abriu na base\n"); ++g_fail; }
+        if (M.openShop < 0) for (size_t s = 0; s < M.shops.size(); ++s) if (M.shops[s].team == f.team) { M.openShop = int(s); break; }
+        auto loja = [&]() { const std::string s = jogo_loja(e); return json::parse(s.empty() ? "{}" : s); };
+        std::map<std::string, int> ids;
+        for (const json& it : loja().value("itens", json::array())) ids[it.value("arma", "")] = it.value("id", -1);
+        auto confere = [&](const char* passo, const char* a1, const char* a2, int mao) {
+            const bool ok = f.primary == a1 && f.secondary == a2 && f.slot == mao && f.weapon == (mao ? f.secondary : f.primary);
+            std::printf("  %-40s 1ª %-5s 2ª %-5s mão %d (%s) $%d%s\n", passo, f.primary.c_str(), f.secondary.empty() ? "-" : f.secondary.c_str(),
+                        f.slot, f.weapon.c_str(), f.money, ok ? "" : "  [ERRO]");
+            if (!ok) ++g_fail;
+        };
+        auto compra = [&](const char* arma, int vaga) { std::printf("    > %s\n", jogo_loja_comprar(e, ids[arma], vaga)); frames(e, 2, 1.f / 30.f); };
+        confere("começo (só a 1ª)", "m4a1", "", 0);
+        f.money = 100;
+        compra("doze", 1);
+        confere("sem dinheiro: nada muda", "m4a1", "", 0);
+        f.money = 10000;
+        compra("ak47", 1);
+        confere("AK-47 na 2ª: 2 fuzis", "m4a1", "ak47", 1);
+        if (f.money != 10000 - 1200) { std::printf("  [ERRO] cobrou $%d (esperado $1200)\n", 10000 - f.money); ++g_fail; }
+        {   // o HUD mostra as 2, a 2ª na mão; a loja diz em qual vaga cada arma está
+            const json h = json::parse(std::string(jogo_hud(e)));
+            const json lj = loja();
+            int vagaAk = -2;
+            for (const json& it : lj["itens"]) if (it.value("arma", "") == "ak47") vagaAk = it.value("vaga", -2);
+            std::printf("  HUD: %zu armas, mão %d · loja: AK na vaga %d, vagas %s\n", h["armas"].size(), h.value("slot", -1), vagaAk, lj["vagas"].dump().c_str());
+            if (h["armas"].size() != 2 || h.value("slot", -1) != 1 || h["armas"][1].value("arma", "") != "ak47" || vagaAk != 1 ||
+                lj["vagas"][0].value("arma", "") != "m4a1") { std::printf("  [ERRO] HUD / loja\n"); ++g_fail; }
+        }
+        {   // foto em 3ª pessoa: a AK na mão e a M4 guardada nas costas
+            eng::GameObject* body = E->scene.get(E->characters[E->player].root);
+            const glm::vec3 cf = body ? body->transform.rotation * glm::vec3(0, 0, 1) : glm::vec3(0, 0, 1);
+            E->editorCam.yaw = std::atan2(cf.x, cf.z) + 2.6f;  // (de costas, um pouco de lado)
+            E->editorCam.pitch = -0.15f;
+            E->editorCam.distance = 2.4f;
+            frames(e, 8, 1.f / 30.f);
+            save(out, "duas_armas_costas.png");
+        }
+        if (!jogo_trocar_arma(e)) { std::printf("  [ERRO] a troca rápida não trocou\n"); ++g_fail; }
+        frames(e, 2, 1.f / 30.f);
+        confere("troca rápida (Q)", "m4a1", "ak47", 0);
+        compra("doze", 1);
+        confere("Doze no lugar da AK: fuzil e 12", "m4a1", "doze", 1);
+        compra("smg", 1);
+        confere("Sub 9mm no lugar da Doze: fuzil e 9mm", "m4a1", "smg", 1);
+        int din = f.money;
+        compra("ak47", 0);
+        confere("AK (já comprada) na 1ª, de graça", "ak47", "smg", 0);
+        if (f.money != din) { std::printf("  [ERRO] cobrou de novo a AK ($%d)\n", din - f.money); ++g_fail; }
+        E->characters[E->player].ammo = 7;  // a AK (na mão) com 7 no pente
+        compra("smg", 0);
+        confere("Sub para a 1ª: as duas trocam de lugar", "smg", "ak47", 0);
+        if (f.mag[1] != 7) { std::printf("  [ERRO] a AK perdeu as balas ao mudar de vaga (%d)\n", f.mag[1]); ++g_fail; }
+        jogo_trocar_arma(e);
+        frames(e, 2, 1.f / 30.f);
+        std::printf("  AK de volta na mão: %d no pente\n", E->characters[E->player].ammo);
+        if (E->characters[E->player].ammo != 7) { std::printf("  [ERRO] as balas da AK não voltaram\n"); ++g_fail; }
+        din = f.money;
+        compra("m4a1", 1);
+        confere("M4 do começo de volta, de graça", "smg", "m4a1", 1);
+        if (f.money != din) { std::printf("  [ERRO] cobrou a arma do começo ($%d)\n", din - f.money); ++g_fail; }
+        // renascer: continua com as 2 (a 1ª na mão, balas cheias)
+        E->game.playerHp = 0.f;
+        frames(e, 30 * 8, 1.f / 30.f);
+        confere("depois de renascer", "smg", "m4a1", 0);
+        jogo_loja_fechar(e);
+        engine_set_play(e, 0);
+        engine_destroy(e);
+        std::printf(g_fail ? "FALHOU\n" : "OK\n");
+        return g_fail ? 1 : 0;
+    }
     if (std::getenv("SO_KIT")) {
         eng::Engine* E = reinterpret_cast<eng::Engine*>(e);
         const bool fp = std::getenv("FP") && std::atoi(std::getenv("FP")) != 0;

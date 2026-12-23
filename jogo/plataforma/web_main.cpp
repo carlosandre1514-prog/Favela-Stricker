@@ -88,7 +88,7 @@ EMSCRIPTEN_KEEPALIVE void web_recarregar() { if (g) engine_player_reload(g); }
 EMSCRIPTEN_KEEPALIVE int web_interagir() { return g ? engine_interact(g) : 0; }
 // loja de armas da partida (aberta com web_interagir perto da barraca do time)
 EMSCRIPTEN_KEEPALIVE const char* web_loja() { return g ? jogo_loja(g) : ""; }
-EMSCRIPTEN_KEEPALIVE const char* web_loja_comprar(int item) { return g ? jogo_loja_comprar(g, item) : ""; }
+EMSCRIPTEN_KEEPALIVE const char* web_loja_comprar(int item, int vaga) { return g ? jogo_loja_comprar(g, item, vaga) : ""; }
 EMSCRIPTEN_KEEPALIVE void web_loja_fechar() { if (g) jogo_loja_fechar(g); }
 // online (a página leva e traz os dados da sala)
 EMSCRIPTEN_KEEPALIVE void web_rede_sala(int host, const char* id, const char* roster) { if (g) jogo_rede_sala(g, host, id, roster); }

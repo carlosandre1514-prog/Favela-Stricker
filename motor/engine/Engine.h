@@ -363,6 +363,13 @@ void applyQualityLevel(Engine* e, int nivel, bool texturaAvancada = true);  // 0
 void warmWeaponModel(Engine* e, const std::string& file, int kind);  // carrega as peças de uma arma (sem pôr na cena)
 void releaseComponents(Engine* e, GameObject& g);
 void ensureBasics(Engine* e);
+// Abertura do motor (engine_create): a etapa em andamento, que o app lê de outra thread e mostra no diário se a
+// abertura travar, e quanto cada etapa levou ("shaders 0.31s · texturas do mapa 1.20s · ..."). etapa: texto fixo
+// (literal); nullptr encerra a contagem. aberturaInicio zera os tempos.
+void aberturaInicio();
+void aberturaEtapa(const char* etapa);
+const char* aberturaAtual();
+const std::string& aberturaTempos();
 void clearScene(Engine* e);
 void addFloor(Engine* e, float size = 40.f);
 void selectHandle(Engine* e, Scene::Handle h);
