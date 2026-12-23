@@ -168,14 +168,13 @@ function cartaoConta() {
   </button>`;
 }
 // Personagem da tela inicial: o da última partida (lado e roupa), só o personagem, sem arma, que gira 360 graus
-// arrastando o dedo: uma tira com os ângulos lado a lado (tools/recortar_lobby.py)
-const LOBBY = { quadros: 24, largura: 450, altura: 768 };
+// arrastando o dedo: uma tira com os ângulos lado a lado (tools/recortar_lobby.py; o tamanho é o LOBBY de conta.js)
 let anguloBoneco = 0;  // quadro mostrado (fica onde a pessoa deixou enquanto o app está aberto)
 function bonecoInicio() {
   const u = guardado.get('ultimo', null) || { time: guardado.get('lado', 0) };
   const time = u.time === 1 ? 1 : 0;
   const roupa = ROUPAS.find((r) => r.key === u.roupa && r.time === time) || conta.roupa(time);
-  return `<div class="boneco-inicio" id="boneco" style="aspect-ratio:${LOBBY.largura} / ${LOBBY.altura};--n:${LOBBY.quadros}" role="img"
+  return `<div class="boneco-inicio" id="boneco" style="aspect-ratio:${LOBBY.largura[roupa.key] || 450} / ${LOBBY.altura};--n:${LOBBY.quadros}" role="img"
       aria-label="${esc(roupa.nome)} · arraste para girar">
     <div class="boneco-camada" style="background-image:url(lobby/p_${roupa.key}.webp)"></div>
     <span class="dica-girar">⟲ arraste para girar</span></div>`;

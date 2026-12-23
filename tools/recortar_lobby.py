@@ -12,7 +12,11 @@ Saída (WebP com fundo transparente; quadros lado a lado, todos do mesmo tamanho
   p_<roupa>.webp                  o personagem (diferença para o fundo)
   a_<arma>_<roupa>.webp           a arma e os braços na pose dela, de cada roupa (diferença para a roupa sem arma:
                                   o braço e a mão na frente da arma saem certos)
-  lobby.json                      número de quadros e tamanho de cada um
+  lobby.json                      número de quadros, a altura e a largura do quadro de cada roupa (a mesma conta vai para
+                                  o LOBBY de web/conta.js, que a tela inicial e a de carregamento usam)
+Todas as roupas ficam na mesma escala e com o mesmo topo e o mesmo chão (o tamanho na tela não muda de uma para outra);
+a largura do quadro é a de cada roupa (com as armas dela), centrada no eixo do giro: uma roupa larga (as caudas da
+kitsune) não alarga a tira das outras.
 """
 import json
 import os
@@ -41,11 +45,13 @@ def main():
     fundo = Image.open(os.path.join(entrada, 'previa_fundo.png'))
     # camada -> {ângulo: (imagem, alfa)}
     camadas = {}
+    roupa_de = {}  # camada -> roupa
     for nome in sorted(os.listdir(entrada)):
         m = re.match(r'previa_p_(.+)_(\d\d)\.png$', nome)
         if m:
             img = Image.open(os.path.join(entrada, nome))
             camadas.setdefault('p_' + m[1], {})[int(m[2])] = (img, alfa_de(img, fundo, aparar=True))
+            roupa_de['p_' + m[1]] = m[1]
             continue
         m = re.match(r'lobby_rcom_(.+?)__(.+)_(\d\d)\.png$', nome)
         if m:
@@ -57,25 +63,40 @@ def main():
                 alfa = ImageChops.multiply(alfa_de(img, Image.open(roupa), 1, dilatar=False, ganho=64),
                                            alfa_de(img, fundo, 1, dilatar=False, ganho=64))
                 camadas.setdefault(f'a_{m[2]}_{m[1]}', {})[int(m[3])] = (img, alfa)
+                roupa_de[f'a_{m[2]}_{m[1]}'] = m[1]
     quadros = max(len(v) for v in camadas.values())
     camadas = {k: v for k, v in camadas.items() if len(v) == quadros}  # só as que têm todos os ângulos
-    # a mesma caixa para todos os quadros de todas as camadas (encaixam umas nas outras em qualquer ângulo)
-    caixa = None
-    for angulos in camadas.values():
+    # caixa de cada roupa: todos os quadros das camadas dela (a roupa e as armas encaixam umas nas outras em qualquer ângulo)
+    def juntar(a, b):
+        return b if a is None else (min(a[0], b[0]), min(a[1], b[1]), max(a[2], b[2]), max(a[3], b[3]))
+    caixas = {}
+    for nome, angulos in camadas.items():
         for _, alfa in angulos.values():
             b = alfa.point(lambda v: 255 if v > 40 else 0).getbbox()
             if b:
-                caixa = b if caixa is None else (min(caixa[0], b[0]), min(caixa[1], b[1]), max(caixa[2], b[2]), max(caixa[3], b[3]))
+                caixas[roupa_de[nome]] = juntar(caixas.get(roupa_de[nome]), b)
+    geral = None
+    for b in caixas.values():
+        geral = juntar(geral, b)
     m = 6
-    caixa = (max(0, caixa[0] - m), max(0, caixa[1] - m), min(fundo.width, caixa[2] + m), min(fundo.height, caixa[3] + m))
-    escala = altura / (caixa[3] - caixa[1])
-    larg = max(1, round((caixa[2] - caixa[0]) * escala))
-    if larg * quadros > 16383:  # o WebP vai até 16383 px de largura: a tira inteira tem que caber
-        larg = 16383 // quadros
-        altura = max(1, round(larg * (caixa[3] - caixa[1]) / (caixa[2] - caixa[0])))
+    topo, chao = max(0, geral[1] - m), min(fundo.height, geral[3] + m)
+    eixo = (geral[0] + geral[2]) / 2  # o giro de 360 graus fica simétrico em volta do eixo
+    escala = altura / (chao - topo)
+    larguras, recorte = {}, {}
+    for roupa, b in sorted(caixas.items()):
+        meia = max(eixo - b[0], b[2] - eixo) + m
+        larg = max(1, round(2 * meia * escala))
+        if larg * quadros > 16383:  # o WebP vai até 16383 px de largura: a tira inteira tem que caber (corta os lados)
+            larg = 16383 // quadros
+            meia = larg / escala / 2
+            print(f'  {roupa}: largura cortada em {larg} px (a tira passava de 16383)')
+        larguras[roupa] = larg
+        recorte[roupa] = (round(eixo - meia), topo, round(eixo + meia), chao)
     os.makedirs(saida, exist_ok=True)
     total = 0
     for nome, angulos in camadas.items():
+        roupa = roupa_de[nome]
+        larg, caixa = larguras[roupa], recorte[roupa]
         tira = Image.new('RGBA', (larg * quadros, altura), (0, 0, 0, 0))
         for i in range(quadros):
             img, alfa = angulos[i]
@@ -85,9 +106,18 @@ def main():
         destino = os.path.join(saida, nome + '.webp')
         tira.save(destino, 'WEBP', quality=qualidade, method=6, alpha_quality=90)
         total += os.path.getsize(destino)
+    tam = {'quadros': quadros, 'altura': altura, 'largura': larguras}
     with open(os.path.join(saida, 'lobby.json'), 'w') as f:
-        json.dump({'quadros': quadros, 'largura': larg, 'altura': altura}, f)
-    print(f'{len(camadas)} camadas, {quadros} ângulos de {larg}x{altura}, {total // 1024} KB em {saida}')
+        json.dump(tam, f)
+    # o mesmo tamanho no jogo (web/conta.js): a tela inicial monta o quadro com ele
+    conta = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'web', 'conta.js')
+    if os.path.exists(conta):
+        texto = open(conta, encoding='utf-8').read()
+        novo, n = re.subn(r'^const LOBBY = .*;$', 'const LOBBY = ' + json.dumps(tam, separators=(',', ':')) + ';', texto, count=1, flags=re.M)
+        if n:
+            open(conta, 'w', encoding='utf-8').write(novo)
+            print(f'  web/conta.js: LOBBY atualizado')
+    print(f'{len(camadas)} camadas, {quadros} ângulos de {altura} px de altura, larguras {larguras}, {total // 1024} KB em {saida}')
 
 
 if __name__ == '__main__':

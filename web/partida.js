@@ -101,7 +101,7 @@ function telaCarga(modo, time, roupa) {
   const el = html(`<div class="carga fixo ${br ? 'modo-br' : ''}" id="entrando">
     <div class="logo-fs"><svg class="coroa" viewBox="0 0 40 26" aria-hidden="true"><path d="M3 23 L6 6 L14 15 L20 3 L26 15 L34 6 L37 23 Z" fill="none" stroke="#FBBF24" stroke-width="3" stroke-linejoin="round"/></svg>
       <span class="bebas favela">FAVELA</span><span class="bebas strike">STRIKE</span></div>
-    ${roupa ? `<div class="carga-boneco" aria-hidden="true"><div style="background-image:url(lobby/p_${roupa.key}.webp)"></div></div>` : ''}
+    ${roupa ? `<div class="carga-boneco" aria-hidden="true" style="aspect-ratio:${LOBBY.largura[roupa.key] || 450} / ${LOBBY.altura}"><div style="background-image:url(lobby/p_${roupa.key}.webp)"></div></div>` : ''}
     <span class="carga-modo">${br ? 'BATTLE ROYALE · 10 TIMES DE 4' : 'POLÍCIA x BANDIDOS · 5 CONTRA 5'}</span>
     <span class="carga-titulo">${br ? 'RESSURGÊNCIA' : time ? 'BANDIDOS' : 'POLÍCIA'}</span>
     <span class="carga-mapa">MAPA · FAVELA</span>

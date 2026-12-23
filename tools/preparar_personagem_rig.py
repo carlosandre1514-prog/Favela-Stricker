@@ -16,6 +16,9 @@ Uso: python3 tools/preparar_personagem_rig.py <modelo.glb> <rig.glb> <pasta_said
   --colete: veste o colete (o .glb do converter_meshy) no tronco; usado nos bandidos
   --mao-bloco: personagem de mão em bloco (estilo boneco de blocos): a palma não gira e a mão fica inteira no osso da
                mão (sem dividir o peso com os dedos), para o bloco não torcer nem amassar quando os dedos fecham
+  --ombro Y:   o tamanho do corpo pela altura do ombro (Y metros) em vez da altura total: personagem com orelhas
+               ou chapéu altos (o Anúbis) não fica pequeno; o que passa da cabeça fica acima de ALTURA. Os outros
+               personagens têm o ombro entre 1,20 e 1,29 m.
 
 Antes de tudo, os pesos trocados entre braço e corpo do rig automático saem (limpar_pesos_cruzados). Depois:
   tools/simplificar_personagem.cpp  <nome>.bin <nome>.bin 0  (só a ordem dos vértices, para o cache da GPU)
@@ -192,6 +195,12 @@ def main():
     Wm /= np.maximum(Wm.sum(1, keepdims=True), 1e-9)
     ji = {n: i for i, n in enumerate(nomes)}
     J0 = {n: RJpos[i].copy() for n, i in ji.items()}
+    if '--ombro' in sys.argv:  # o corpo no tamanho dos outros (H continua ALTURA: as medidas relativas ao corpo)
+        alvo = float(sys.argv[sys.argv.index('--ombro') + 1])
+        k = alvo / ((J0['LeftArm'][1] + J0['RightArm'][1]) / 2)
+        P *= k
+        J0 = {n: v * k for n, v in J0.items()}
+        print(f'  ombro em {alvo:.3f} m: escala {k:.3f}, altura total {P[:, 1].max():.3f} m')
 
     limpar_pesos_cruzados(P, I, Wm, ji, J0, H)
 

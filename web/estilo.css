@@ -366,7 +366,7 @@ body.toque .so-teclado { display: none !important; }
 .carga .carga-status { margin-top: 8px; font-size: 13px; font-weight: 700; color: #F3F4F6; }
 .carga .carga-dica { margin-top: 10px; max-width: 520px; font-size: 12px; color: #D1D5DB; min-height: 32px; transition: opacity .3s; }
 .carga .carga-dica b { color: #FCD34D; }
-.carga .carga-boneco { position: absolute; right: 6%; bottom: 0; height: 88%; aspect-ratio: 450 / 768; z-index: -1; filter: drop-shadow(0 10px 22px rgba(0,0,0,.6));
+.carga .carga-boneco { position: absolute; right: 6%; bottom: 0; height: 88%; z-index: -1; filter: drop-shadow(0 10px 22px rgba(0,0,0,.6));
   animation: carga-entra .6s ease-out both; }
 .carga .carga-boneco div { position: absolute; inset: 0; background-repeat: no-repeat; background-size: 2400% 100%; background-position: 0 0; }
 @keyframes carga-entra { from { opacity: 0; transform: translateX(30px); } to { opacity: 1; transform: none; } }

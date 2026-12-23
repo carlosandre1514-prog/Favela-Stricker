@@ -950,7 +950,7 @@ int main(int argc, char** argv) {
     if (std::getenv("SO_LOBBY")) {
         using nlohmann::json;
         eng::Engine* E = reinterpret_cast<eng::Engine*>(e);
-        static const char* keys[2][6] = {{"bope", "guardiao", "", "", "", ""}, {"rei_sombrio", "cria", "lobo", "", "", ""}};
+        static const char* keys[2][6] = {{"bope", "guardiao", "samurai", "", "", ""}, {"rei_sombrio", "cria", "lobo", "anubis", "", ""}};
         const float cam[6] = {0.f, 1.0f, 0.f, std::getenv("CAM_YAW") ? float(std::atof(std::getenv("CAM_YAW"))) : -0.62f, 0.05f,
                               std::getenv("CAM_DIST") ? float(std::atof(std::getenv("CAM_DIST"))) : 2.4f};
         auto camera = [&] { engine_set_camera(e, cam[0], cam[1], cam[2], cam[3], cam[4], cam[5]); };
@@ -1051,7 +1051,7 @@ int main(int argc, char** argv) {
     }
     if (std::getenv("SO_RETRATOS_BLOCO")) {  // HORA=21: à noite (o que brilha, como os olhos do lobo)
         using nlohmann::json;
-        static const char* keys[2][6] = {{"bope", "guardiao", "", "", "", ""}, {"rei_sombrio", "cria", "lobo", "", "", ""}};
+        static const char* keys[2][6] = {{"bope", "guardiao", "samurai", "", "", ""}, {"rei_sombrio", "cria", "lobo", "anubis", "", ""}};
         engine_new_scene(e);
         engine_set_time_of_day(e, std::getenv("HORA") ? float(std::atof(std::getenv("HORA"))) : 13.f);
         engine_set_quality(e, 0);  // sem sombra no chão (o recorte pega só o boneco)
