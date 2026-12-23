@@ -30,6 +30,7 @@ struct ParticleSpawn {
     float occlusion = 0.f;     // aditivo que também escurece um pouco o fundo (cor saturada mesmo de dia)
     bool presa = false;        // presa na boca do cano (âncora atual do sistema): anda junto com a arma desenhada
     float seed = -1.f;         // >= 0: semente fixa (PS_Nucleo: o relógio da animação dos anéis e raios)
+    bool umQuadro = false;     // desenhada uma vez só e apagada (o que é refeito todo quadro, colado numa peça que anda)
 };
 
 // Partículas com capacidade fixa, simuladas na CPU sem alocação e desenhadas num único draw call instanciado.
@@ -60,6 +61,7 @@ private:
         int8_t ancora;
         uint8_t shape; bool additive;
         bool novo;  // nasceu neste quadro: o 1º desenho é o começo (sem envelhecer antes)
+        bool umQuadro, desenhada;  // umQuadro: sai na 1ª atualização depois de desenhada
     };
     struct GpuInstance { glm::vec4 posSize, color, velStretch, misc; };
     P parts_[kMax];

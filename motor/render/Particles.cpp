@@ -44,6 +44,8 @@ void ParticleSystem::emit(const ParticleSpawn& s) {
     p.shape = s.shape; p.additive = s.additive; p.occlusion = s.occlusion;
     p.ancora = s.presa && ancoraAtual >= 0 && ancoraAtual < kAncoras ? int8_t(ancoraAtual) : int8_t(-1);
     p.novo = true;
+    p.umQuadro = s.umQuadro;
+    p.desenhada = false;
 }
 
 void ParticleSystem::moverAncora(int a, glm::vec3 delta) {
@@ -58,6 +60,10 @@ void ParticleSystem::soltarAncora(int a) {
 void ParticleSystem::update(float dt) {
     for (int i = 0; i < count_;) {
         P& p = parts_[i];
+        // refeita todo quadro (raios colados na arma): já foi desenhada, sai. Antes ela durava até a próxima
+        // atualização envelhecer e, como a recém-nascida não envelhece, era desenhada de novo no quadro seguinte no
+        // lugar antigo (um raio "fantasma" atrasado atrás da arma quando a câmera mexia)
+        if (p.umQuadro && p.desenhada) { parts_[i] = parts_[--count_]; continue; }
         // a que nasceu neste quadro não envelhece antes do 1º desenho: num celular lento (20 ou 5 quadros por
         // segundo, um quadro de 0,05 a 0,1 s) o clarão do tiro (0,05 s) e o rastro de um tiro de perto sumiam
         // antes de aparecer. Assim todo efeito aparece pelo menos uma vez, inteiro
@@ -78,8 +84,9 @@ int ParticleSystem::draw(const Camera& cam) {
     int n = 0;
     for (int pass = 0; pass < 2; ++pass)
         for (int i = 0; i < count_; ++i) {
-            const P& p = parts_[i];
+            P& p = parts_[i];
             if (p.additive != (pass == 1)) continue;
+            p.desenhada = true;
             float t = p.age / p.life;
             glm::vec4 c = glm::mix(p.c0, p.c1, t);
             // entrada suave só para o que dura (fumaça); clarão, faísca e bala aparecem já no 1º quadro

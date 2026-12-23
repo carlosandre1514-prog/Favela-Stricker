@@ -16,6 +16,10 @@ Uso: python3 tools/preparar_personagem_rig.py <modelo.glb> <rig.glb> <pasta_said
   --colete: veste o colete (o .glb do converter_meshy) no tronco; usado nos bandidos
   --mao-bloco: personagem de mão em bloco (estilo boneco de blocos): a palma não gira e a mão fica inteira no osso da
                mão (sem dividir o peso com os dedos), para o bloco não torcer nem amassar quando os dedos fecham
+
+Antes de tudo, os pesos trocados entre braço e corpo do rig automático saem (limpar_pesos_cruzados). Depois:
+  tools/simplificar_personagem.cpp  <nome>.bin <nome>.bin 0  (só a ordem dos vértices, para o cache da GPU)
+                                    e as versões _medio 18000, _leve 9000, _minimo 6000 e _longe 4000 triângulos
 """
 import json
 import os
@@ -79,6 +83,75 @@ def arc(a, b):
     return np.eye(3) + vx + vx @ vx / (1 + c)
 
 
+def limpar_pesos_cruzados(P, I, Wm, ji, J0, H):
+    """Tira os pesos trocados entre braço e perna/tronco que o rig automático do Meshy deixa.
+
+    Na pose A a mão fica perto do quadril e da coxa, e o Meshy pesa pela distância: vértices da calça e do casaco
+    ganham peso da mão/antebraço e vértices da mão ganham peso da coxa. No jogo, com a arma levantada, a mão puxava
+    um pedaço da perna ou do casaco (triângulos esticando 20 a 30 vezes) e deixava pedaços da mão para trás. Aqui
+    cada vértice é do braço ou do corpo pela distância ANDANDO PELA SUPERFÍCIE (geodésica) até o miolo de cada parte:
+    perto no espaço, a mão e a coxa ficam longe pela superfície (o caminho passa pelo ombro). O vértice do corpo perde o
+    peso do antebraço e da mão (e o do braço, abaixo do quadril) e o do braço perde o da perna. Fica a mistura braço +
+    tronco acima do quadril: na axila a malha do Meshy é colada (o braço não tem a face de dentro), e a transição suave
+    do Meshy estica menos do que um corte seco ali.
+    P: posições na pose A (já na altura do jogo), I: triângulos, Wm: pesos por osso do Meshy (alterado aqui)."""
+    from scipy.sparse import coo_matrix
+    from scipy.sparse.csgraph import dijkstra
+
+    def cadeia(nomes):
+        return [ji[n] for n in nomes if n in ji]
+    braco = {lado: cadeia([lado + 'Arm', lado + 'ForeArm', lado + 'Hand']) for lado in ('Left', 'Right')}
+    perna = cadeia(['LeftUpLeg', 'LeftLeg', 'LeftFoot', 'LeftToeBase', 'RightUpLeg', 'RightLeg', 'RightFoot', 'RightToeBase'])
+    todos_braco = braco['Left'] + braco['Right']
+    resto = [i for i in range(Wm.shape[1]) if i not in todos_braco]  # tronco, cabeça e pernas
+    # malha soldada (as costuras da textura repetem o vértice): grafo das arestas com o comprimento
+    _, g = np.unique(np.round(P / 1e-5).astype(np.int64), axis=0, return_inverse=True)
+    g = g.ravel()
+    ng = int(g.max()) + 1
+    T = g[I.reshape(-1, 3)]
+    a = np.concatenate([T[:, 0], T[:, 1], T[:, 2]])
+    b = np.concatenate([T[:, 1], T[:, 2], T[:, 0]])
+    pg = np.zeros((ng, 3))
+    pg[g] = P
+    comp = np.linalg.norm(pg[a] - pg[b], axis=1) + 1e-7
+    grafo = coo_matrix((np.concatenate([comp, comp]), (np.concatenate([a, b]), np.concatenate([b, a]))), shape=(ng, ng)).tocsr()
+    Wg = np.zeros((ng, Wm.shape[1]))
+    Wg[g] = Wm
+
+    def dist_do_miolo(cols):
+        miolo = np.nonzero(Wg[:, cols].sum(1) >= 0.98)[0]
+        if len(miolo) == 0:
+            return np.full(ng, np.inf)
+        return dijkstra(grafo, directed=False, indices=miolo, min_only=True)
+    d_braco = {lado: dist_do_miolo(c) for lado, c in braco.items()}
+    d_corpo = dist_do_miolo(resto)
+    acima_quadril = P[:, 1] > J0['Hips'][1]
+    mudou = 0
+    for lado, cols in braco.items():
+        ombro = J0[lado + 'Arm']
+        longe_ombro = np.linalg.norm(P - ombro, axis=1) > 0.12 * H
+        db, dc = d_braco[lado][g], d_corpo[g]
+        do_braco = db < dc
+        sup, ponta = cols[:1], cols[1:]  # braço de cima | antebraço e mão
+        # do corpo: sem peso do antebraço e da mão; sem o do braço de cima abaixo do quadril (longe da dobra do ombro)
+        sel_a = ~do_braco & longe_ombro & (Wm[:, ponta].sum(1) > 1e-6)
+        Wm[np.ix_(sel_a, ponta)] = 0
+        sel_b = ~do_braco & longe_ombro & ~acima_quadril & (Wm[:, sup].sum(1) > 1e-6)
+        Wm[np.ix_(sel_b, sup)] = 0
+        # do braço: sem peso de perna nunca; sem o do tronco no antebraço/mão ou abaixo do quadril
+        sel_p = do_braco & (Wm[:, perna].sum(1) > 1e-6)
+        Wm[np.ix_(sel_p, perna)] = 0
+        ponta_dom = Wm[:, ponta].sum(1) > Wm[:, sup].sum(1)
+        sel_t = do_braco & longe_ombro & (ponta_dom | ~acima_quadril) & (Wm[:, resto].sum(1) > 1e-6)
+        Wm[np.ix_(sel_t, resto)] = 0
+        mudou += int((sel_a | sel_b | sel_p | sel_t).sum())
+    vazio = Wm.sum(1) < 1e-6  # (não deve acontecer: o miolo de cada parte tem peso dela)
+    if vazio.any():
+        Wm[np.nonzero(vazio)[0], ji['Hips']] = 1.0
+    Wm /= np.maximum(Wm.sum(1, keepdims=True), 1e-9)
+    print(f'  pesos cruzados braço/corpo corrigidos em {mudou} vértices')
+
+
 def main():
     entrada, rig, saida, nome = sys.argv[1:5]
     colete = sys.argv[sys.argv.index('--colete') + 1] if '--colete' in sys.argv else None
@@ -119,6 +192,8 @@ def main():
     Wm /= np.maximum(Wm.sum(1, keepdims=True), 1e-9)
     ji = {n: i for i, n in enumerate(nomes)}
     J0 = {n: RJpos[i].copy() for n, i in ji.items()}
+
+    limpar_pesos_cruzados(P, I, Wm, ji, J0, H)
 
     if bloco:  # o que é do tronco mas fica pra fora da lateral do corpo, abaixo do ombro, é a axila do braço em pose A:
         # vai com o braço (senão, com o braço levantado, sobra uma placa da roupa saindo da barriga)

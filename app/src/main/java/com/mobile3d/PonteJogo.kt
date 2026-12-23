@@ -21,7 +21,8 @@ class PonteJogo(private val jogo: JogoActivity) {
     // cópias atualizadas pela thread GL
     @Volatile var hudJson = "{}"
     @Volatile var lojaJson = ""
-    @Volatile var redeEstado = ""
+    // estado da rede: a thread GL troca e a página pega e esvazia de uma vez só (sem perder um que chegou no meio)
+    val redeEstado = java.util.concurrent.atomic.AtomicReference("")
     val redeEventos = ConcurrentLinkedQueue<String>()
     @Volatile var pronto = false          // motor criado
     @Volatile var mapaPronto = false      // mapa da partida carregado
@@ -112,10 +113,10 @@ class PonteJogo(private val jogo: JogoActivity) {
     @JavascriptInterface fun redeSala(host: Boolean, id: String, roster: String) {
         online = roster.isNotEmpty()
         redeEventos.clear()
-        redeEstado = ""
+        redeEstado.set("")
         gl { NativeBridge.nativeNetRoster(host, id.toByteArray(), roster.toByteArray()) }
     }
-    @JavascriptInterface fun redeColetar(): String { val s = redeEstado; redeEstado = ""; return s }
+    @JavascriptInterface fun redeColetar(): String = redeEstado.getAndSet("")
     @JavascriptInterface fun redeEventos(): String {
         // junta os pacotes de eventos ("[...]") que a thread GL juntou desde a última leitura
         val partes = ArrayList<String>()

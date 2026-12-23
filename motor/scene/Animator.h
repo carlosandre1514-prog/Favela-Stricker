@@ -25,6 +25,9 @@ struct Skeleton {
     char name[kMaxJoints][32] = {};    // nome do osso (para reconhecer humanoides)
     // inverse(inverseBind) está no espaço do arquivo (glTF) ou do esqueleto (FBX): isto leva ao espaço do esqueleto
     glm::mat4 bindToSkel{1.f};
+    // ossos dos dedos achados pelo nome (as mãos na arma), guardados na 1ª vez: [mão esquerda/direita][osso]
+    mutable int16_t dedos[2][14];
+    mutable bool dedosProntos[2] = {false, false};
 };
 
 enum class ChannelPath : uint8_t { Translation, Rotation, Scale };
@@ -77,6 +80,17 @@ struct Animator {
     bool loop = true;
     glm::mat4 palette[kMaxJoints];  // enviado ao UBO de skinning
     glm::mat4 global[kMaxJoints];   // pose de cada joint no espaço do esqueleto (para encaixar armas/acessórios)
+    // pose da animação (antes do IK das mãos e dos ajustes do quadro): quando o boneco longe não é reavaliado no
+    // quadro, ela volta daqui (senão o IK e os dedos fechando eram aplicados de novo por cima do quadro anterior)
+    glm::mat4 base[kMaxJoints];
+    bool temBase = false;
+    void voltarPose() {
+        if (!skeleton || !temBase) return;
+        for (int i = 0; i < skeleton->jointCount; ++i) {
+            global[i] = base[i];
+            palette[i] = base[i] * skeleton->inverseBind[i];
+        }
+    }
     // Editor de animação: pose manual (rotação local de cada osso), no lugar do clip
     bool posing = false;
     glm::quat poseR[kMaxJoints];
@@ -150,9 +164,14 @@ struct Animator {
             global[i] = p < 0 ? local : global[p] * local;
             palette[i] = global[i] * skeleton->inverseBind[i];
         }
+        guardarBase();
     }
 
 private:
+    void guardarBase() {
+        for (int i = 0; i < skeleton->jointCount; ++i) base[i] = global[i];
+        temBase = true;
+    }
     void updateRetarget(const AnimationClip* c) {
         const Retarget& R = *retarget;
         const Skeleton& S = *R.src;
@@ -189,6 +208,7 @@ private:
             global[i] = p < 0 ? local : global[p] * local;
             palette[i] = global[i] * skeleton->inverseBind[i];
         }
+        guardarBase();
     }
 
     void sample(const Channel& ch, glm::vec3* t, glm::quat* r, glm::vec3* s) const {

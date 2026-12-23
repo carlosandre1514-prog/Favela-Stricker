@@ -165,8 +165,8 @@ Scene::Handle g_projPlayer;  // o personagem do projeto que é o jogador (guarda
 void spawnFighterBody(Engine* e, Fighter& f, glm::vec3 pos, float yaw) {
     json spec = {{"tipo", "personagem"}, {"aparencia", fighterLook(f.lado, f.skin, f.name)}, {"semente", 7}};
     // o detalhe do corpo segue o gráfico (em todos os modos; na Ressurgência são 40). Avançado = o modelo completo
-    // (30 a 38 mil triângulos); Intermediário ~18 mil; Padrão ~9 a 12 mil; Leve o mínimo. A cabeça fica sempre
-    // inteira (tools/simplificar_personagem.py). Sem a versão pedida, a próxima mais detalhada.
+    // (~40 mil triângulos); Intermediário 18 mil; Padrão 9 mil; Leve 6 mil (tools/simplificar_personagem.cpp: a forma,
+    // as dobras e o rosto preservados). Sem a versão pedida, a próxima mais detalhada.
     if (spec["aparencia"].contains("modelo")) {
         static const char* kSufixo[4] = {"_minimo", "_leve", "_medio", ""};
         const std::string base = spec["aparencia"]["modelo"].get<std::string>();
@@ -908,15 +908,23 @@ void botUpdate(Engine* e, int fi, float dt) {
             GameObject* pg = pf >= 0 ? e->scene.get(M.f[pf].root) : nullptr;
             if (pg && glm::length(pg->transform.position - pos) > 70.f) f.think = e->fxRng.range(0.5f, 0.8f);
         }
-        int best = -1; float bd = M.modo == 1 ? 42.f : 55.f;  // Ressurgência: vê um pouco menos longe (são 40)
+        int best = -1;
+        const float alcance = M.modo == 1 ? 42.f : 55.f;  // Ressurgência: vê um pouco menos longe (são 40)
+        // do mais perto para o mais longe: o primeiro que dá para ver é o alvo (antes testava a visão de todos na
+        // ordem da lista, um raio para cada; com 40 lutadores eram dezenas de raios por robô)
+        static std::vector<std::pair<float, int>> perto;  // (reaproveitada: não aloca a cada vez)
+        perto.clear();
         for (size_t k = 0; k < M.f.size(); ++k) {
-            Fighter& o = M.f[k];
+            const Fighter& o = M.f[k];
             if (o.team == f.team || o.dead) continue;
             GameObject* og = e->scene.get(o.root);
             if (!og) continue;
-            float d = glm::length(og->transform.position - pos);
-            if (d < bd && visible(e, f, o)) { bd = d; best = int(k); }
+            const float d = glm::length(og->transform.position - pos);
+            if (d < alcance) perto.push_back({d, int(k)});
         }
+        std::stable_sort(perto.begin(), perto.end(), [](const std::pair<float, int>& a, const std::pair<float, int>& b) { return a.first < b.first; });
+        for (size_t k = 0; k < perto.size() && best < 0; ++k)
+            if (visible(e, f, M.f[perto[k].second])) best = perto[k].second;
         if (best != f.target) {
             f.burst = 0;
             // Ressurgência: viu alguém novo, leva um tempinho para reagir (como gente), e não já sai atirando

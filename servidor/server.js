@@ -42,6 +42,7 @@ const TIPOS = {
 };
 
 // ---------------- site ----------------
+const versoesGz = new Map();  // arquivo -> versões .gz prontas (procuradas uma vez)
 const servidor = http.createServer(async (req, res) => {
   const url = new URL(req.url, 'http://x');
   if (await loja.tratar(req, res, url)) return;  // rotas da loja (o token do jogador é conferido lá)
@@ -55,15 +56,22 @@ const servidor = http.createServer(async (req, res) => {
     res.end(JSON.stringify({ conexoes: wss.clients.size, salas: salas.size, max_conexoes: MAX_CONEXOES, por_plataforma: porPlataforma }));
     return;
   }
-  let arq = path.normalize(decodeURIComponent(url.pathname)).replace(/^([/\\])+/, '');
+  let caminho;
+  try { caminho = decodeURIComponent(url.pathname); } catch (_) { res.writeHead(400); res.end(); return; }  // %xx inválido
+  let arq = path.normalize(caminho).replace(/^([/\\])+/, '');
   if (!arq || arq.endsWith('/')) arq += 'index.html';
   const cheio = path.join(WEB, arq);
   if (!cheio.startsWith(WEB)) { res.writeHead(403); res.end(); return; }
   // O pacote grande vai só comprimido (favela.data.gz) e, se passar do limite do GitHub, em partes (.gz.000, .gz.001…)
-  const gz = cheio + '.gz';
-  const partes = [];
-  for (let i = 0; fs.existsSync(gz + '.' + String(i).padStart(3, '0')); i++) partes.push(gz + '.' + String(i).padStart(3, '0'));
-  const comGz = fs.existsSync(gz) ? [gz] : partes;
+  // (os arquivos do site não mudam com o servidor ligado: a procura fica guardada, sem ler o disco a cada pedido)
+  let comGz = versoesGz.get(cheio);
+  if (!comGz) {
+    const gz = cheio + '.gz';
+    const partes = [];
+    for (let i = 0; fs.existsSync(gz + '.' + String(i).padStart(3, '0')); i++) partes.push(gz + '.' + String(i).padStart(3, '0'));
+    comGz = fs.existsSync(gz) ? [gz] : partes;
+    if (versoesGz.size < 5000) versoesGz.set(cheio, comGz);
+  }
   fs.stat(cheio, (err, st) => {
     const existe = !err && st.isFile();
     if (!existe && !comGz.length) { res.writeHead(404, { 'Content-Type': 'text/plain; charset=utf-8' }); res.end('não encontrado'); return; }

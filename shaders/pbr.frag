@@ -11,10 +11,7 @@ in vec4 vTangent;
 in float vViewDepth;
 in vec4 vColor;
 in vec3 vObjPos;
-in float vSolto;
-in vec3 vCelula;
-flat in vec3 vCelulaTri;
-uniform vec4 uEnergia;
+uniform vec4 uEnergia;     // skin de energia: x veias (0..1), z 1 = ligado
 uniform vec3 uEnergiaCor;
 uniform vec3 uEnergiaNuc;  // centro do núcleo (espaço do modelo; o disco atravessa a arma no eixo x)
 flat in uint vCut;
@@ -229,8 +226,6 @@ float vnz3(vec3 x) {
 void main() {
     if (vCut != 0u && insideCut(vWorldPos, vCut)) discard;  // abertura cortada na parede
     if (uMode == 2) { oColor = vec4(toDisplay(waterColor()), 1.0); return; }
-    // skin de energia se abrindo: o triângulo na divisa entre dois pedaços some (senão estica entre eles)
-    if (uEnergia.y > 0.0 && vSolto > 0.01 && any(greaterThan(abs(vCelula - vCelulaTri), vec3(0.01)))) discard;
     vec4 albedoS = texture(uAlbedoMap, vUV) * uAlbedoFactor * vColor;  // textura em sRGB: o GL já linearizou
     if (albedoS.a < uAlphaCutoff) discard;
     if (uMode == 4) {  // casas da Meshy: o alfa da textura é a máscara do reboco, que recebe a cor da casa (cor do vértice)
@@ -279,6 +274,7 @@ void main() {
     for (int i = 0; i < uCounts.x; ++i) {
         vec3 d = uPoints[i].posRadius.xyz - vWorldPos;
         float dist = max(length(d), 1e-3), r = uPoints[i].posRadius.w;
+        if (dist >= r) continue;  // fora do alcance a luz não soma nada: nem faz a conta (a maioria dos pixels)
         float att = clamp(1.0 - pow(dist / r, 4.0), 0.0, 1.0);   // janela suave (estilo UE4)
         att = att * att / (dist * dist + 1.0);
         Lo += brdf(N, V, d / dist, uPoints[i].colorIntensity.rgb * uPoints[i].colorIntensity.w * att, albedoS.rgb, rough, metal, F0);
@@ -304,7 +300,6 @@ void main() {
         // (o artefato comprime o brilho com o tom ACES; aqui a mesma conta com a força já comprimida)
         float v = (linha * 1.9 + brilhoV * 0.5) * pulso * uEnergia.x * (0.2 + 0.8 * escuro);
         color += uEnergiaCor * (v / (1.0 + v)) * 1.1 + vec3(1.0) * pow(A, 60.0) * 0.35 * uEnergia.x * (0.2 + 0.8 * escuro);
-        color += uEnergiaCor * smoothstep(0.02, 0.4, vSolto) * (0.5 + pow(A, 6.0) * 2.5);
         // núcleo: brilho neon fixo pintado na arma (anda junto com ela): miolo claro, anel roxo e um halo em volta
         float dn = length((vObjPos - uEnergiaNuc).yz);
         float miolo = 1.0 - smoothstep(0.006, 0.016, dn);

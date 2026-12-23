@@ -942,8 +942,11 @@ function usarFirebase(s) {
     for (const [k, v] of itens) { if (vistos.has(k) || v.cel === fb.uid) continue; vistos.add(k); motor.redeEvento(JSON.stringify(v)); }
   }));
   enviandoTimer = setInterval(() => {
-    const st = motor.redeColetar();
-    if (st && st.length > 2) fb.patch(`salas/${s.codigo}/est`, JSON.parse(st)).catch(() => {});
+    // (um estado que não abre não pode derrubar o resto do envio: os eventos abaixo se perdiam)
+    try {
+      const st = motor.redeColetar();
+      if (st && st.length > 2) fb.patch(`salas/${s.codigo}/est`, JSON.parse(st)).catch(() => {});
+    } catch (_) {}
     try { for (const e of JSON.parse(motor.redeEventos() || '[]')) fb.post(`salas/${s.codigo}/ev`, { ...e, cel: fb.uid }).catch(() => {}); } catch (_) {}
   }, 150);
 }

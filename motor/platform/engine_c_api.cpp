@@ -209,7 +209,7 @@ void engine_frame(Engine* e, float dt) {
                 else passo = d2 < 20.f * 20.f ? 2 : 4;
             }
             a->atraso += dt;
-            if (passo > 1 && (quadroAnim + k) % passo != 0) continue;  // (espalhados: nem todos no mesmo quadro)
+            if (passo > 1 && (quadroAnim + k) % passo != 0) { a->voltarPose(); continue; }  // (espalhados: nem todos no mesmo quadro)
             a->update(a->atraso, e->playing || e->previewAnim);
             a->atraso = 0.f;
         }
@@ -220,7 +220,6 @@ void engine_frame(Engine* e, float dt) {
     resolucaoDinamica(e, dt);
     auto tw = std::chrono::steady_clock::now();
     auto ms = [](auto a, auto b) { return std::chrono::duration<float, std::milli>(b - a).count(); };
-    e->profWorld = ms(tw, std::chrono::steady_clock::now());
     e->profGame = ms(t0, tw);
     eng::updateEffects(e, dt);
 
@@ -255,6 +254,7 @@ void engine_frame(Engine* e, float dt) {
     eng::updateLamps(e);
 
     auto ts = std::chrono::steady_clock::now();
+    e->profWorld = ms(tw, ts);  // efeitos, câmera, posições, mãos na arma, primeira pessoa
     e->renderer.beginFrame(e->camera, sun);
     const glm::vec3 camPos = e->camera.position;
     e->scene.forEach([&](GameObject& go, Scene::Handle) {
@@ -460,7 +460,7 @@ void engine_set_quality(Engine* e, int q) { if (e) eng::applyQualityLevel(e, q, 
 
 void engine_get_profile(Engine* e, float* o) {
     if (!e || !o) return;
-    o[0] = e->profWorld; o[1] = e->profSubmit; o[2] = e->profRender;
+    o[0] = e->profGame + e->profWorld; o[1] = e->profSubmit; o[2] = e->profRender;
 }
 
 void engine_get_stats(Engine* e, float* o) {

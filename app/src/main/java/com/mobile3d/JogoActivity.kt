@@ -256,7 +256,7 @@ class JogoActivity : Activity() {
         }
         if (ponte.online && agora - ultimaRede >= 45) {  // ~20 vezes por segundo
             ultimaRede = agora
-            ponte.redeEstado = String(NativeBridge.nativeNetCollect(), Charsets.UTF_8)
+            ponte.redeEstado.set(String(NativeBridge.nativeNetCollect(), Charsets.UTF_8))
             val ev = String(NativeBridge.nativeNetEvents(), Charsets.UTF_8)
             if (ev.length > 2) ponte.redeEventos.add(ev)
         }

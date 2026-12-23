@@ -382,55 +382,63 @@ void clearScene(Engine* e) {
 }
 
 // ---------------- personagens ----------------
+namespace {
+// malha de um personagem de modelo (Meshy, .bin FSP1/2/3) com os pesos dos ossos, lida uma vez por arquivo
+struct ModeloLido { std::vector<Vertex> v; std::vector<uint32_t> idx; int juntas = 0; glm::vec3 j[CJ_Total]; };
+const ModeloLido& lerModelo(Engine* e, const std::string& nome) {
+    static std::map<std::string, ModeloLido> cache;
+    auto it = cache.find(nome);
+    if (it == cache.end()) {
+        ModeloLido m;
+        if (FILE* f = std::fopen(kitPath(e, "personagens/meshy/" + nome + ".bin").c_str(), "rb")) {
+            char mg[4]; uint32_t nv = 0, ni = 0;
+            const bool lido4 = std::fread(mg, 1, 4, f) == 4;
+            // FSP1: sem juntas; FSP2: as 17 juntas do corpo; FSP3: também os dedos (CJ_Total)
+            const int nj = !lido4 ? -1 : std::memcmp(mg, "FSP3", 4) == 0 ? int(CJ_Total) : std::memcmp(mg, "FSP2", 4) == 0 ? 17
+                         : std::memcmp(mg, "FSP1", 4) == 0 ? 0 : -1;
+            if (nj >= 0 && std::fread(&nv, 4, 1, f) == 1 && std::fread(&ni, 4, 1, f) == 1 && nv < 2000000 && ni < 6000000) {
+                float jf[CJ_Total * 3];
+                if (nj > 0 && std::fread(jf, sizeof(float) * 3 * nj, 1, f) == 1) {
+                    m.juntas = nj;
+                    for (int k = 0; k < nj; ++k) m.j[k] = glm::vec3(jf[k * 3], jf[k * 3 + 1], jf[k * 3 + 2]);
+                }
+                struct Reg { float p[3], n[3], u[2], t[4]; uint16_t j[4]; float w[4]; };
+                static_assert(sizeof(Reg) == 72, "registro do .bin");
+                std::vector<Reg> r(nv);
+                m.idx.resize(ni);
+                if (std::fread(r.data(), sizeof(Reg), nv, f) == nv && std::fread(m.idx.data(), 4, ni, f) == ni) {
+                    m.v.resize(nv);
+                    for (uint32_t i = 0; i < nv; ++i) {
+                        Vertex& v = m.v[i];
+                        v.pos = glm::vec3(r[i].p[0], r[i].p[1], r[i].p[2]);
+                        v.normal = glm::vec3(r[i].n[0], r[i].n[1], r[i].n[2]);
+                        v.uv = glm::vec2(r[i].u[0], r[i].u[1]);
+                        v.tangent = glm::vec4(r[i].t[0], r[i].t[1], r[i].t[2], r[i].t[3]);
+                        v.joints = glm::u16vec4(r[i].j[0], r[i].j[1], r[i].j[2], r[i].j[3]);
+                        v.weights = glm::vec4(r[i].w[0], r[i].w[1], r[i].w[2], r[i].w[3]);
+                        v.color = glm::vec4(1.f);
+                    }
+                    for (uint32_t& k : m.idx) if (k >= nv) k = 0;
+                } else m = {};
+            }
+            std::fclose(f);
+        }
+        it = cache.emplace(nome, std::move(m)).first;
+    }
+    return it->second;
+}
+}  // namespace
+
 int createCharacter(Engine* e, const CharacterParams& p, glm::vec3 pos, float yaw, bool controllable) {
     if (e->characters.size() >= AnimatorPool::capacity()) { e->lastError = "limite de personagens"; return -1; }
     auto model = std::make_unique<LoadedModel>();
     MeshBuilder mb;
     CharacterParams pm = p;  // com as juntas do modelo, se tiver
-    struct ModeloLido { std::vector<Vertex> v; std::vector<uint32_t> idx; int juntas = 0; glm::vec3 j[CJ_Total]; };
     const ModeloLido* lido = nullptr;
-    if (!p.modelo.empty()) {  // personagem de modelo (Meshy): a malha com os pesos dos ossos, lida uma vez por modelo
-        static std::map<std::string, ModeloLido> cache;
-        auto it = cache.find(p.modelo);
-        if (it == cache.end()) {
-            ModeloLido m;
-            if (FILE* f = std::fopen(kitPath(e, "personagens/meshy/" + p.modelo + ".bin").c_str(), "rb")) {
-                char mg[4]; uint32_t nv = 0, ni = 0;
-                const bool lido4 = std::fread(mg, 1, 4, f) == 4;
-                // FSP1: sem juntas; FSP2: as 17 juntas do corpo; FSP3: também os dedos (CJ_Total)
-                const int nj = !lido4 ? -1 : std::memcmp(mg, "FSP3", 4) == 0 ? int(CJ_Total) : std::memcmp(mg, "FSP2", 4) == 0 ? 17
-                             : std::memcmp(mg, "FSP1", 4) == 0 ? 0 : -1;
-                if (nj >= 0 && std::fread(&nv, 4, 1, f) == 1 && std::fread(&ni, 4, 1, f) == 1 && nv < 2000000 && ni < 6000000) {
-                    float jf[CJ_Total * 3];
-                    if (nj > 0 && std::fread(jf, sizeof(float) * 3 * nj, 1, f) == 1) {
-                        m.juntas = nj;
-                        for (int k = 0; k < nj; ++k) m.j[k] = glm::vec3(jf[k * 3], jf[k * 3 + 1], jf[k * 3 + 2]);
-                    }
-                    struct Reg { float p[3], n[3], u[2], t[4]; uint16_t j[4]; float w[4]; };
-                    static_assert(sizeof(Reg) == 72, "registro do .bin");
-                    std::vector<Reg> r(nv);
-                    m.idx.resize(ni);
-                    if (std::fread(r.data(), sizeof(Reg), nv, f) == nv && std::fread(m.idx.data(), 4, ni, f) == ni) {
-                        m.v.resize(nv);
-                        for (uint32_t i = 0; i < nv; ++i) {
-                            Vertex& v = m.v[i];
-                            v.pos = glm::vec3(r[i].p[0], r[i].p[1], r[i].p[2]);
-                            v.normal = glm::vec3(r[i].n[0], r[i].n[1], r[i].n[2]);
-                            v.uv = glm::vec2(r[i].u[0], r[i].u[1]);
-                            v.tangent = glm::vec4(r[i].t[0], r[i].t[1], r[i].t[2], r[i].t[3]);
-                            v.joints = glm::u16vec4(r[i].j[0], r[i].j[1], r[i].j[2], r[i].j[3]);
-                            v.weights = glm::vec4(r[i].w[0], r[i].w[1], r[i].w[2], r[i].w[3]);
-                            v.color = glm::vec4(1.f);
-                        }
-                        for (uint32_t& k : m.idx) if (k >= nv) k = 0;
-                    } else m = {};
-                }
-                std::fclose(f);
-            }
-            it = cache.emplace(p.modelo, std::move(m)).first;
-        }
-        if (!it->second.v.empty()) {
-            lido = &it->second;
+    if (!p.modelo.empty()) {  // personagem de modelo (Meshy): a malha com os pesos dos ossos
+        const ModeloLido& m = lerModelo(e, p.modelo);
+        if (!m.v.empty()) {
+            lido = &m;
             if (lido->juntas) {
                 pm.temJuntas = true;
                 pm.temDedos = lido->juntas == int(CJ_Total);
@@ -440,8 +448,9 @@ int createCharacter(Engine* e, const CharacterParams& p, glm::vec3 pos, float ya
     }
     buildCharacter(pm, *model, mb);
     if (lido) { mb.v = lido->v; mb.idx = lido->idx; }
-    // malha do modelo na GPU uma vez só (por cena: a cena nova apaga as malhas) + a versão de longe (35% dos
-    // triângulos, mesmos ossos e pesos)
+    // malha do modelo na GPU uma vez só (por cena: a cena nova apaga as malhas) + a versão de longe (mesmos ossos e
+    // pesos): <modelo>_longe.bin, feita fora do jogo (tools/simplificar_personagem.cpp: ~4 mil triângulos, a forma e
+    // as dobras preservadas); sem ela, simplifica aqui (35% dos triângulos)
     struct MalhaModelo { uint32_t rev; MeshId perto, longe; };
     static std::map<std::string, MalhaModelo> naGpu;
     MeshId mesh = kInvalidId, meshLonge = kInvalidId;
@@ -451,10 +460,20 @@ int createCharacter(Engine* e, const CharacterParams& p, glm::vec3 pos, float ya
             mesh = g->second.perto; meshLonge = g->second.longe;
         } else {
             mesh = mb.build(e->renderer, true);
-            std::vector<Vertex> v = mb.v;
-            std::vector<uint32_t> idx = mb.idx;
-            simplifyMesh(v, idx, 0.35f);
-            meshLonge = e->renderer.createMesh(v.data(), uint32_t(v.size()), idx.data(), uint32_t(idx.size()), true);
+            std::string base = p.modelo;  // o mesmo _longe para os quatro níveis do corpo
+            for (const char* suf : {"_minimo", "_leve", "_medio"}) {
+                const size_t n = std::strlen(suf);
+                if (base.size() > n && base.compare(base.size() - n, n, suf) == 0) { base.resize(base.size() - n); break; }
+            }
+            const ModeloLido& lg = lerModelo(e, base + "_longe");
+            if (!lg.v.empty() && lg.idx.size() < mb.idx.size()) {
+                meshLonge = e->renderer.createMesh(lg.v.data(), uint32_t(lg.v.size()), lg.idx.data(), uint32_t(lg.idx.size()), true);
+            } else {
+                std::vector<Vertex> v = mb.v;
+                std::vector<uint32_t> idx = mb.idx;
+                simplifyMesh(v, idx, 0.35f);
+                meshLonge = e->renderer.createMesh(v.data(), uint32_t(v.size()), idx.data(), uint32_t(idx.size()), true);
+            }
             naGpu[p.modelo] = {uint32_t(e->renderer.geracao), mesh, meshLonge};
         }
     }
@@ -926,10 +945,19 @@ static int jointNamed(const Skeleton& S, const char* suffix) {
 // depois fecha os dedos em volta de `curlAxis` (segurando o cabo/guarda-mão). Tudo no espaço do esqueleto.
 static void poseHand(Animator& a, int hand, bool leftSide, glm::vec3 fingers, glm::vec3 thumb, glm::vec3 curlAxis, float curl, float w) {
     const Skeleton& S = *a.skeleton;
-    const char* side = leftSide ? "LeftHand" : "RightHand";
-    char buf[48];
-    auto j = [&](const char* f, int k) { std::snprintf(buf, sizeof(buf), "%s%s%d", side, f, k); return jointNamed(S, buf); };
-    int mid = j("Middle", 1), th = j("Thumb", 1);
+    // ossos pelo nome (procurados uma vez por esqueleto): 0 médio 1, 1 polegar 1, 2..13 indicador/médio/anelar/mínimo 1..3
+    int16_t* idx = S.dedos[leftSide ? 0 : 1];
+    if (!S.dedosProntos[leftSide ? 0 : 1]) {
+        const char* side = leftSide ? "LeftHand" : "RightHand";
+        char buf[48];
+        auto j = [&](const char* f, int k) { std::snprintf(buf, sizeof(buf), "%s%s%d", side, f, k); return int16_t(jointNamed(S, buf)); };
+        idx[0] = j("Middle", 1); idx[1] = j("Thumb", 1);
+        int n = 2;
+        for (const char* f : {"Index", "Middle", "Ring", "Pinky"})
+            for (int k = 1; k <= 3; ++k) idx[n++] = j(f, k);
+        S.dedosProntos[leftSide ? 0 : 1] = true;
+    }
+    const int mid = idx[0], th = idx[1];
     if (hand < 0 || mid < 0 || w <= 0.f) return;
     auto P = [&](int k) { return glm::vec3(a.global[k][3]); };
     glm::vec3 p = P(hand);
@@ -947,12 +975,12 @@ static void poseHand(Animator& a, int hand, bool leftSide, glm::vec3 fingers, gl
         }
     }
     // dedos fechando (3 falanges de cada dedo)
-    for (const char* f : {"Index", "Middle", "Ring", "Pinky"})
-        for (int k = 1; k <= 3; ++k) {
-            int jj = j(f, k);
-            if (jj < 0) continue;
-            rotateJointSubtree(a, jj, glm::angleAxis(curl * w, glm::normalize(curlAxis)), P(jj));
-        }
+    const glm::vec3 eixo = glm::normalize(curlAxis);
+    for (int n = 2; n < 14; ++n) {
+        const int jj = idx[n];
+        if (jj < 0) continue;
+        rotateJointSubtree(a, jj, glm::angleAxis(curl * w, eixo), P(jj));
+    }
 }
 
 // IK de dois ossos (ombro-cotovelo-pulso) direto nas matrizes globais da pose: leva o pulso até `target`
@@ -1076,7 +1104,7 @@ static void segurarArmas(Engine* e, float dt) {
             glm::vec3 wr = world(hand), el = world(fore);
             return wr + (glm::length(wr - el) > 1e-4f ? glm::normalize(wr - el) : glm::vec3(0.f)) * palm;
         };
-        glm::vec3 R = palmOf(rfo, rha), L = palmOf(fo, ha);
+        const glm::vec3 R = palmOf(rfo, rha);
         GameObject* body = e->scene.get(c.root);
         glm::vec3 fwd = body ? body->transform.rotation * glm::vec3(0.f, 0.f, 1.f) : glm::vec3(0.f, 0.f, 1.f);
         // Empunhadura de fuzil como no treino de tiro: a soleira da coronha fica no "bolso" do ombro direito (entre a
@@ -2047,6 +2075,19 @@ void deleteObject(Engine* e, Scene::Handle h) {
     }), e->lightObjects.end());
     if (e->scene.get(e->selected) && isGone(&e->scene.get(e->selected)->transform)) selectHandle(e, {});
     Scene::forEachInSubtree(*sel, [&](GameObject& g) { releaseComponents(e, g); });
+    // esqueleto e animações (LoadedModel) que só os animators apagados usavam saem da memória: cada renascer cria um
+    // personagem novo e o modelo do corpo antigo (uns 150 KB) ficava guardado até o fim da partida
+    if (!ownAnims.empty()) {
+        auto dentro = [](const auto* p, const auto& v) { return p && !v.empty() && p >= v.data() && p < v.data() + v.size(); };
+        e->models.erase(std::remove_if(e->models.begin(), e->models.end(), [&](const std::unique_ptr<LoadedModel>& m) {
+            if (!m || m->skeletons.empty()) return false;
+            if (std::none_of(ownAnims.begin(), ownAnims.end(), [&](const Animator* a) { return dentro(a->skeleton, m->skeletons); })) return false;
+            for (const Animator* a : e->animators)  // outro nó ainda usa (modelo com várias malhas de pele)
+                if (dentro(a->skeleton, m->skeletons) || dentro(a->clips, m->clips) || dentro(a->ownClips, m->clips) ||
+                    dentro(a->preview, m->clips)) return false;
+            return true;
+        }), e->models.end());
+    }
     for (Animator* a : ownAnims) e->animatorPool.release(a);
     e->scene.destroy(h);
     ++e->revision;
@@ -2200,6 +2241,7 @@ void zigue(Rng& r, glm::vec3 a, glm::vec3 b, float disp, int prof, std::vector<g
     out.insert(out.end(), pts.begin(), pts.end());
 }
 // um traço de raio entre dois pontos: miolo branco fino + brilho colorido (como o shader de raio do artefato)
+// vida <= 0: um quadro só (refeito a cada quadro na posição atual da arma)
 void tracoRaio(ParticleSystem& ps, glm::vec3 p0, glm::vec3 p1, float largura, float forca, glm::vec3 cor, float vida, bool presa = false) {
     const glm::vec3 dd = p1 - p0;
     const float len = glm::length(dd);
@@ -2211,7 +2253,7 @@ void tracoRaio(ParticleSystem& ps, glm::vec3 p0, glm::vec3 p1, float largura, fl
         const float tam = camada ? largura * 0.5f : largura * 0.12f;
         s.pos = (p0 + p1) * 0.5f; s.vel = d * v;
         s.stretch = std::max(0.f, (len * 0.5f - tam) / v);
-        s.life = vida; s.size0 = s.size1 = tam;
+        s.life = vida > 0.f ? vida : 0.05f; s.umQuadro = vida <= 0.f; s.size0 = s.size1 = tam;  // (vida curta: sem entrada suave)
         s.color0 = camada ? glm::vec4(cor * 1.6f * forca, 1.f) : glm::vec4(glm::vec3(3.f * forca), 1.f);
         s.color1 = glm::vec4(glm::vec3(s.color0) * 0.6f, 0.f);
         s.shape = camada ? PS_Glow : PS_Spark;
@@ -2347,11 +2389,11 @@ void atualizarEnergia(Engine* e, float dt) {
                 }
             }
         }
-        const float vida1 = dt * 0.5f;  // some na próxima atualização: cada quadro desenha os raios só uma vez
+        // cada quadro desenha os raios uma vez só (vida 0: saem logo depois de desenhados)
         const glm::vec3 corRaio = srgbLin(glm::vec3(0.79f, 0.63f, 1.f));
         for (size_t i = 0; i + 1 < em.raios.size(); i += 2)
             tracoRaio(e->particles, glm::vec3(M * glm::vec4(glm::vec3(em.raios[i]), 1.f)), glm::vec3(M * glm::vec4(glm::vec3(em.raios[i + 1]), 1.f)),
-                      0.014f / kEsc * ws * 2.f, em.raios[i].w, corRaio, vida1);
+                      0.014f / kEsc * ws * 2.f, em.raios[i].w, corRaio, 0.f);
     });
 }
 

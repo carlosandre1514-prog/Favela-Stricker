@@ -52,8 +52,8 @@ struct Material {
     float occlusionStrength = 1.f;
     bool doubleSided = false;
     int mode = 0;              // 0 padrão, 1 terreno simples, 2 água, 3 terreno com as camadas de textura reais
-    // skin de energia (AK-47 Energia Cósmica): x veias (0..1), y a arma se soltando em pedaços (ativação), z 1 = ligado;
-    // cor das veias e o centro do núcleo (espaço do modelo: os pedaços saem dele)
+    // skin de energia (AK-47 Energia Cósmica): x veias (0..1), y sem uso (0), z 1 = ligado;
+    // cor das veias e o centro do núcleo (espaço do modelo: o brilho neon fixo em volta dele)
     glm::vec4 energia{0.f};
     glm::vec3 energiaCor{0.66f, 0.33f, 1.f}, energiaNuc{0.f};
 };

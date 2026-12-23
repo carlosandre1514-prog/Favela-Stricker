@@ -3,6 +3,10 @@
 
 Uso: python3 tools/simplificar_personagem.py entrada.bin saida.bin triangulos
 
+(Os personagens agora usam tools/simplificar_personagem.cpp, com o meshoptimizer: chega no número de triângulos
+pedido sem entortar o corpo e preserva as dobras pelos pesos dos ossos. Este continua sendo o das armas,
+tools/simplificar_arma.py.)
+
 Colapso de arestas pelo erro quadrático (Garland-Heckbert), com o ponto final sendo um dos vértices que já existem
 (os pesos dos ossos e o UV ficam os do vértice original, sem interpolar). As costuras da textura (o mesmo ponto
 repetido com UVs diferentes; nos modelos da Meshy, ~70% dos vértices) andam juntas: o grupo de vértices do mesmo

@@ -295,6 +295,7 @@ int main(int argc, char** argv) {
     if (std::getenv("SO_BR")) {
         eng::Engine* E = reinterpret_cast<eng::Engine*>(e);
         abrirPartida();
+        if (std::getenv("NIVEL")) engine_set_quality(e, std::atoi(std::getenv("NIVEL")));  // (PERFIL num gráfico)
         jogo_modo(e, 1);
         jogo_escolhas(e, 1, 2, "ak47", "");
         engine_set_first_person(e, 1);
@@ -351,6 +352,8 @@ int main(int argc, char** argv) {
             }
             engine_player_input(e, 0.f, 0.f, 0);
             std::printf("  CPU por quadro (40 lutadores): mundo %.2f ms · preparar desenho %.2f ms · desenhar %.2f ms\n", w / nq, sb / nq, rd / nq);
+            float st[6]; engine_get_stats(e, st);
+            std::printf("  último quadro: %.0f chamadas de desenho · %.0f triângulos\n", st[3], st[4]);
         }
         auto matar = [&](int i) { if (eng::GameObject* g = E->scene.get(M.f[i].root)) E->module->onDamage(E, g, 500.f); };
         // renascer: um robô do time 4 cai com os companheiros de pé -> volta em 10 s
@@ -1197,6 +1200,107 @@ int main(int argc, char** argv) {
                 }
             }
         }
+        engine_destroy(e);
+        std::printf(g_fail ? "FALHOU\n" : "OK\n");
+        return g_fail ? 1 : 0;
+    }
+    // Revisão dos personagens (SO_PERSONAGENS=1): cada roupa, na malha de cada gráfico (NIVEIS="0123": a mesma
+    // escolha do jogo, Partida.cpp spawnFighterBody), com cada arma (ARMAS="ak47,smg,doze", no tamanho do jogo) em cada
+    // animação, de 4 lados: pers_<roupa>_n<nível>_<arma>_<animação>_<vista>.png (tools/folha_personagens.py junta)
+    if (std::getenv("SO_PERSONAGENS")) {
+        using nlohmann::json;
+        eng::Engine* E = reinterpret_cast<eng::Engine*>(e);
+        struct C { const char* nome; int clip; bool mira; } clips[] = {
+            {"parado", eng::CC_Rifle + eng::AP_Idle, false}, {"andando", eng::CC_Rifle + eng::AP_Walk, false},
+            {"correndo", eng::CC_Rifle + eng::AP_Run, false}, {"mirando", eng::CC_Rifle + eng::AP_Aim, true},
+            {"mira_andando", eng::CC_Rifle + eng::AP_AimWalk, true}, {"atirando", eng::CC_RifleFire, true},
+            {"lado", eng::CC_RifleLeft, false}, {"costas", eng::CC_RifleBack, false}, {"agachado", eng::CC_CrouchWalk, false},
+            {"pulando", eng::CC_Jump, false}, {"recarregando", eng::CC_Reload, false}, {"morte", eng::CC_Death, false}};
+        const std::string niveis = std::getenv("NIVEIS") ? std::getenv("NIVEIS") : "3";
+        std::vector<std::string> armas;
+        {
+            std::string l = std::getenv("ARMAS") ? std::getenv("ARMAS") : "ak47";
+            for (size_t a = 0; a < l.size();) { size_t b = l.find(',', a); if (b == std::string::npos) b = l.size(); armas.push_back(l.substr(a, b - a)); a = b + 1; }
+        }
+        const char* so = std::getenv("ROUPA");
+        const char* soClip = std::getenv("CLIP");
+        const float vistas[5] = {0.f, 0.8f, 1.5708f, 3.1416f, -1.5708f};
+        const char* nomesV[5] = {"frente", "diag", "esq", "costas", "dir"};
+        // PERTO=1: de perto, na altura dos ombros (mãos, pulsos e cotovelos na arma)
+        const bool perto = std::getenv("PERTO") != nullptr;
+        for (int time = 0; time < 2; ++time)
+            for (int roupa = 0; roupa < 2; ++roupa) {
+                json look = json::parse(jogo_aparencia_roupa(time, roupa));
+                const std::string base = look.value("modelo", std::string("boneco"));
+                if (so && base != so) continue;
+                for (char nc : niveis) {
+                    const int nivel = std::clamp(nc - '0', 0, 3);
+                    static const char* kSufixo[4] = {"_minimo", "_leve", "_medio", ""};
+                    std::string modelo = base;
+                    for (int n = nivel; n < 3; ++n) {
+                        const std::string nome = base + kSufixo[n];
+                        if (FILE* t = std::fopen(("shaders/kit/personagens/meshy/" + nome + ".bin").c_str(), "rb")) { std::fclose(t); modelo = nome; break; }
+                    }
+                    for (const std::string& arma : armas)
+                        for (const C& c : clips) {
+                            if (soClip && std::string(c.nome) != soClip) continue;
+                            engine_new_scene(e);
+                            engine_set_time_of_day(e, 13.f);
+                            engine_set_quality(e, nivel);
+                            json lk = look;
+                            lk["modelo"] = modelo;
+                            json sp = {{"tipo", "personagem"}, {"aparencia", lk}, {"semente", 7}, {"pos", {0, 0, 0}}, {"arma", arma},
+                                       {"arma_tamanho", arma == "smg" ? 0.66 : 1.0}};
+                            if (engine_add_spec(e, sp.dump().c_str()) < 0) { std::printf("  [ERRO] %s: %s\n", modelo.c_str(), engine_last_error(e)); ++g_fail; continue; }
+                            eng::CharacterInfo& ci = E->characters.back();
+                            if (ci.clipMap[c.clip] < 0) { std::printf("  [ERRO] %s sem a animação %s\n", modelo.c_str(), c.nome); ++g_fail; continue; }
+                            // LONGE=1: a foto mostra a versão de longe do corpo (a que aparece a partir de ~6 a 19 m)
+                            if (std::getenv("LONGE"))
+                                if (eng::GameObject* rg = E->scene.get(ci.root)) eng::Scene::forEachInSubtree(*rg, [&](eng::GameObject& g) {
+                                    if (g.meshRenderer && g.meshRenderer->distLonge > 0.f) g.meshRenderer->distLonge = 1e-3f;
+                                });
+                            if (&c == &clips[0])  // triângulos do corpo de perto e da versão de longe
+                                if (eng::GameObject* rg = E->scene.get(ci.root)) eng::Scene::forEachInSubtree(*rg, [&](eng::GameObject& g) {
+                                    if (!g.meshRenderer || g.meshRenderer->distLonge <= 0.f) return;
+                                    const eng::Mesh* m0 = E->renderer.mesh(g.meshRenderer->mesh);
+                                    const eng::Mesh* m1 = E->renderer.mesh(g.meshRenderer->meshLonge);
+                                    std::printf("  %s: perto %u tri / %u vért · longe %u tri / %u vért\n", modelo.c_str(), m0 ? m0->indexCount / 3 : 0,
+                                                m0 ? m0->vertexCount : 0, m1 ? m1->indexCount / 3 : 0, m1 ? m1->vertexCount : 0);
+                                });
+                            ci.aimHold = c.mira;
+                            if (std::string(c.nome) == "recarregando") ci.reloadTimer = 1.2f;
+                            ci.anim->setClip(ci.clipMap[c.clip]);
+                            ci.anim->time = 0.f;
+                            // morte: como no jogo (playDeath: a animação não volta para a de parado no quadro seguinte)
+                            const bool morte = std::string(c.nome) == "morte";
+                            if (morte) eng::playDeath(ci);
+                            const int quadros = morte ? 75 : 14;  // morte: 2,5 s (já no chão)
+                            for (int k = 0; k < quadros; ++k) { if (!morte) ci.anim->setClip(ci.clipMap[c.clip]); engine_frame(e, 1.f / 30.f); }
+                            if (const char* dir = std::getenv("PALETA")) {  // paleta dos ossos (tools: esticamento de cada triângulo)
+                                if (!morte) ci.anim->setClip(ci.clipMap[c.clip]);
+                                engine_frame(e, 1e-4f);
+                                const std::string arq = std::string(dir) + "/pal_" + modelo + "_" + arma + "_" + c.nome + ".bin";
+                                if (FILE* f = std::fopen(arq.c_str(), "wb")) {
+                                    const int nj = ci.anim->skeleton->jointCount;
+                                    std::fwrite(&nj, 4, 1, f);
+                                    std::fwrite(ci.anim->palette, sizeof(glm::mat4), size_t(nj), f);
+                                    std::fclose(f);
+                                }
+                                if (std::getenv("SO_PALETA")) continue;  // sem fotos
+                            }
+                            for (int v = 0; v < 5; ++v) {
+                                float cy = perto ? 1.25f : 1.f, cp = perto ? 0.12f : 0.08f, cd = perto ? 1.35f : 2.6f;
+                                if (const char* x = std::getenv("CAM_Y")) cy = float(std::atof(x));  // câmera livre (conferir um detalhe)
+                                if (const char* x = std::getenv("CAM_P")) cp = float(std::atof(x));
+                                if (const char* x = std::getenv("CAM_D")) cd = float(std::atof(x));
+                                engine_set_camera(e, 0.f, cy, 0.f, vistas[v], cp, cd);
+                                if (!morte) ci.anim->setClip(ci.clipMap[c.clip]);  // (setClip volta o tempo a 0; a morte fica no fim da queda)
+                                engine_frame(e, 1e-4f);
+                                save(out, ("pers_" + base + "_n" + std::to_string(nivel) + "_" + arma + "_" + c.nome + "_" + nomesV[v] + (perto ? "_perto" : "") + ".png").c_str());
+                            }
+                        }
+                }
+            }
         engine_destroy(e);
         std::printf(g_fail ? "FALHOU\n" : "OK\n");
         return g_fail ? 1 : 0;

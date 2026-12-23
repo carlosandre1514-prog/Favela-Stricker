@@ -74,3 +74,7 @@ Fontes da interface (web/fontes: telas do APK e do site)
 Skins de fuzil do mercado (shaders/kit/armas/skins: Dourada, Dragão, Neon, Favela, Selva, Urbana, Deserto)
   Padrões gerados por tools/gerar_skins_armas.py; prévias das lojas (app/src/main/assets/armas) renderizadas
   pelo próprio motor (headless SO_PREVIAS) e recortadas por tools/recortar_previas.py.
+
+Simplificação e ordem dos vértices dos personagens (tools/simplificar_personagem.cpp: as versões _medio, _leve,
+_minimo e _longe de shaders/kit/personagens/meshy)
+  meshoptimizer — Arseny Kapoulkine — licença MIT (github.com/zeux/meshoptimizer)
