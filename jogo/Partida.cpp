@@ -316,6 +316,7 @@ void updateDrops(Engine* e, float dt) {
             if (f.kits >= kKitsMax) pega = false;
             else {
                 ++f.kits;
+                playSound(e, "pegar_kit", pg->transform.position, 0.7f);
                 e->game.message = "+1 kit médico";
             }
         } else if (pega) pickAmmo(e, M.f[pf], d.pentes);
@@ -356,9 +357,11 @@ void comecarKit(Engine* e, Fighter& f, CharacterInfo& c) {
     c.cartucho = false;
     c.aimHold = false;
     if (!f.bot && !f.remote) { e->aimInput = false; e->game.message = "Usando kit médico…"; }
+    if (GameObject* g = e->scene.get(f.root)) playSound(e, "kit_abrir", g->transform.position, 0.7f);
 }
 
-// Kit médico em uso: conta o tempo e no fim cura 70. Cair, a partida acabar ou o lutador sumir cancela (sem curar). Os de outro celular só mostram (remoteUpdate)
+// Kit médico em uso: conta o tempo; na metade a mão mexe no kit (som do injetor, que estala em kKitAplica) e no fim
+// cura 70. Cair, a partida acabar ou o lutador sumir cancela (sem curar). Os de outro celular só mostram (remoteUpdate)
 void updateKits(Engine* e, float dt) {
     TeamMatch& M = matchOf(e);
     GameState& G = e->game;
@@ -369,7 +372,11 @@ void updateKits(Engine* e, float dt) {
         CharacterInfo& c = e->characters[ci];
         if (c.kitUso < 0.f) continue;
         if (f.dead || G.state != 0) { c.kitUso = -1.f; continue; }
+        GameObject* g = e->scene.get(f.root);
+        const glm::vec3 p = g ? g->transform.position : glm::vec3(0.f);
+        const float antes = c.kitUso;
         c.kitUso += dt;
+        if (antes < 0.48f && c.kitUso >= 0.48f) playSound(e, "kit_curar", p, 0.7f);  // (o clique do injetor vem 0,92 s depois)
         if (c.kitUso < kKitDur) continue;
         c.kitUso = -1.f;
         f.kits = std::max(0, f.kits - 1);
@@ -1281,8 +1288,12 @@ void remoteUpdate(Engine* e, Fighter& f, float dt) {
     if (f.netReload) c.reloadTimer = std::max(c.reloadTimer, 0.2f);
     else c.reloadTimer = std::max(0.f, c.reloadTimer - dt);
     if (f.netKit) {  // usando o kit médico: a animação corre aqui (a cura é no celular da pessoa)
-        if (c.kitUso < 0.f) c.kitUso = 0.f;
-        else c.kitUso = std::min(c.kitUso + dt, kKitDur - 0.02f);
+        if (c.kitUso < 0.f) { c.kitUso = 0.f; playSound(e, "kit_abrir", next, 0.7f); }
+        else {
+            const float antes = c.kitUso;
+            c.kitUso = std::min(c.kitUso + dt, kKitDur - 0.02f);
+            if (antes < 0.48f && c.kitUso >= 0.48f) playSound(e, "kit_curar", next, 0.7f);
+        }
     } else c.kitUso = -1.f;
     c.airborne = f.netAir;
     animateCharacter(c, g->transform.rotation, v, !f.netAir, f.netAir);

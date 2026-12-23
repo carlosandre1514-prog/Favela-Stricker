@@ -2024,6 +2024,17 @@ int main(int argc, char** argv) {
         E->game.playerHp = 25.f;
         M.lastDamage = 0.f;  // (sem a vida voltando sozinha no meio do teste)
         const int kits0 = M.f[pf].kits;
+        engine_poll_sounds(e);  // (esvazia a fila: daqui em diante só os sons do kit)
+        std::map<std::string, int> sonsKit;
+        auto colherSons = [&]() {
+            const std::string t = engine_poll_sounds(e);
+            for (size_t a = 0; a < t.size();) {
+                size_t b = t.find('\n', a); if (b == std::string::npos) b = t.size();
+                const std::string l = t.substr(a, b - a);
+                if (!l.empty()) ++sonsKit[l.substr(0, l.find('\t'))];
+                a = b + 1;
+            }
+        };
         if (!jogo_kit(e)) { std::printf("  [ERRO] o kit não começou (kits=%d)\n", kits0); ++g_fail; }
         const float fotos[] = {0.25f, 0.6f, 0.85f, 1.2f, 1.6f, 2.4f};
         // KITCAMS="0,1.57,...": cada foto de vários lados (os quadros seguintes, quase no mesmo instante)
@@ -2034,6 +2045,7 @@ int main(int argc, char** argv) {
             camera();
             M.lastDamage = 0.f;
             frames(e, 1, 1.f / 30.f);
+            colherSons();
             c = &E->characters[E->player];
             if (fi < 6 && c->kitUso >= fotos[fi]) {
                 char fn[40]; std::snprintf(fn, sizeof fn, "kit_%s%d.png", fp ? "fp" : "3p", fi);
@@ -2069,6 +2081,11 @@ int main(int argc, char** argv) {
         std::printf("  usou o kit: vida 25 -> %.0f, kits %d -> %d\n", E->game.playerHp, kits0, M.f[pf].kits);
         if (E->game.playerHp < 90.f || E->game.playerHp > 100.f) { std::printf("  [ERRO] o kit não curou 70\n"); ++g_fail; }
         if (M.f[pf].kits != kits0 - 1) { std::printf("  [ERRO] o kit não foi gasto\n"); ++g_fail; }
+        // os sons do kit (o jogador pediu para manter): abrir a maleta e o injetor, e os arquivos existem
+        std::printf("  sons do kit: kit_abrir %d, kit_curar %d\n", sonsKit["kit_abrir"], sonsKit["kit_curar"]);
+        if (sonsKit["kit_abrir"] != 1 || sonsKit["kit_curar"] != 1) { std::printf("  [ERRO] o kit sem os sons dele\n"); ++g_fail; }
+        for (const char* n : {"kit_abrir", "kit_curar", "pegar_kit"})
+            if (!std::filesystem::exists(std::string("app/src/main/assets/sons/") + n + ".wav")) { std::printf("  [ERRO] falta o som %s\n", n); ++g_fail; }
         // atirar no meio guarda o kit (sem curar, sem gastar)
         M.f[pf].kits = 1;
         E->game.playerHp = 40.f;
@@ -2103,9 +2120,9 @@ int main(int argc, char** argv) {
         std::printf(g_fail ? "FALHOU\n" : "OK\n");
         return g_fail ? 1 : 0;
     }
-    // Sons da partida (SO_SONS=1): os sons de antes da 0.86 (o jogador pediu para voltar): correndo e andando não há
-    // som de passo; a M4A1 e a Sub 9mm tocam o tiro da M4; a recarga é a mesma para todas. E todo som que o motor
-    // pede existe na pasta de sons (nenhum fica mudo por falta do arquivo).
+    // Sons da partida (SO_SONS=1): passos e tiros como antes da 0.86 (o jogador pediu para voltar; os sons do kit
+    // médico ficaram, veja SO_KIT): correndo e andando não há som de passo; a M4A1 e a Sub 9mm tocam o tiro da M4; a
+    // recarga é a mesma para todas. E todo som que o motor pede existe na pasta (nenhum fica mudo por falta do arquivo).
     if (std::getenv("SO_SONS")) {
         std::map<std::string, int> cont;
         auto colher = [&]() {

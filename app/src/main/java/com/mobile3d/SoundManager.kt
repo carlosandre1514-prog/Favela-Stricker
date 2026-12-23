@@ -6,7 +6,7 @@ import android.media.MediaPlayer
 import android.media.SoundPool
 import kotlin.random.Random
 
-// Sons do jogo (assets/sons/*.wav): tiros de cada arma, recarga, impacto, golpes e trovão; a chuva em loop
+// Sons do jogo (assets/sons/*.wav): tiros de cada arma, recarga, kit médico, impacto, golpes e trovão; a chuva em loop
 // (assets/sons/chuva.ogg, tools/gerar_chuva.py). O motor pede os sons (nativePollSounds) e diz quanto está chovendo
 // (nativeGetWeather).
 // A chuva toca num player só dela (MediaPlayer): no SoundPool ela dividia os 16 canais com os tiros e, numa rajada,
