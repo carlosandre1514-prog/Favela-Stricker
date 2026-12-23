@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Imitação mínima do Firebase Realtime Database (REST + streaming) para testar o multiplayer sem internet."""
-import json, threading, time, itertools, sys
+import json, threading, time, itertools, sys, hashlib
 from http.server import ThreadingHTTPServer, BaseHTTPRequestHandler
 from urllib.parse import urlparse
 
@@ -22,6 +22,20 @@ def sv(v):
         if v == {'.sv': 'timestamp'}:
             return int(time.time() * 1000)
         return {k: sv(x) for k, x in v.items()}
+    return v
+
+
+def etag(v):
+    return hashlib.md5(json.dumps(v, sort_keys=True).encode()).hexdigest()
+
+
+def incrementos(ps, v):
+    """{".sv": {"increment": n}} vira o valor atual + n (como no Firebase)"""
+    if isinstance(v, dict):
+        if set(v.keys()) == {'.sv'} and isinstance(v['.sv'], dict) and 'increment' in v['.sv']:
+            atual = get(ps)
+            return (atual if isinstance(atual, (int, float)) else 0) + v['.sv']['increment']
+        return {k: incrementos(ps + [k], x) for k, x in v.items()}
     return v
 
 
@@ -73,11 +87,13 @@ class H(BaseHTTPRequestHandler):
         n = int(self.headers.get('Content-Length') or 0)
         return json.loads(self.rfile.read(n).decode()) if n else None
 
-    def reply(self, obj, code=200):
+    def reply(self, obj, code=200, tag=None):
         b = json.dumps(obj).encode()
         self.send_response(code)
         self.send_header('Content-Type', 'application/json')
         self.send_header('Content-Length', str(len(b)))
+        if tag:
+            self.send_header('ETag', tag)
         self.end_headers()
         self.wfile.write(b)
 
@@ -110,18 +126,25 @@ class H(BaseHTTPRequestHandler):
                     listeners[:] = [l for l in listeners if l[1] is not q]
             return
         with lock:
-            self.reply(get(ps))
+            v = get(ps)
+            self.reply(v, tag=etag(v) if (self.headers.get('X-Firebase-ETag') or '').lower() == 'true' else None)
 
     def write(self, method):
         ps = parts(self.path)
         m = self.headers.get('X-HTTP-Method-Override') or method
         data = sv(self.body())
         with lock:
+            cond = self.headers.get('if-match')
+            if cond is not None and cond != etag(get(ps)):  # gravação condicional: o valor mudou
+                v = get(ps)
+                return self.reply(v, 412, tag=etag(v))
             if m == 'PUT':
+                data = incrementos(ps, data)
                 setv(ps, data); notify(ps, 'put', data); out = data
             elif m == 'PATCH':
                 for k, v in (data or {}).items():
-                    setv(ps + k.split('/'), v)
+                    kp = ps + [x for x in k.split('/') if x]
+                    setv(kp, incrementos(kp, v))
                 notify(ps, 'patch', data); out = data
             elif m == 'POST':
                 key = '-K%012d' % next(counter)
@@ -131,6 +154,7 @@ class H(BaseHTTPRequestHandler):
         self.reply(out)
 
     def do_PUT(self): self.write('PUT')
+    def do_PATCH(self): self.write('PATCH')
     def do_POST(self): self.write('POST')
     def do_DELETE(self): self.write('DELETE')
 

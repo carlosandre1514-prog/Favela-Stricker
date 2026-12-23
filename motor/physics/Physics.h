@@ -104,6 +104,7 @@ public:
                 hull.buildHull(tmp.getMargin());
                 return new btConvexHullShape((const btScalar*)hull.getVertexPointer(), hull.numVertices(), sizeof(btVector3));
             }
+            case ColliderType::Compound: break;  // montada fora (btCompoundShape com as partes) e passada pronta a attach()
         }
         return nullptr;
     }

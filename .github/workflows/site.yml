@@ -74,6 +74,13 @@ jobs:
           fi
           ls -la
 
+      # moedas e itens só pelo servidor: compra de skin, presente e entrega das compras do site (banco e loja falsos)
+      - name: Testar as compras pelo servidor
+        run: |
+          cd servidor && npm install --silent
+          node teste_compras.js
+          rm -rf node_modules
+
       - name: Testar o servidor com o site montado
         run: |
           cd dist/servidor && npm install --omit=dev --silent && cd ..

@@ -38,7 +38,8 @@ async function comprarNoSite(i) {
   janela('Pagamento aberto no navegador', `No site, o seu ID é ${social.id ? idBonito(social.id) : '(criando…)'}. Pague o Pix e volte ao jogo: as moedas entram sozinhas em alguns segundos.`);
 }
 
-// entrega: credita e grava a conta ANTES de confirmar; o código do pedido fica na conta (nunca credita 2 vezes)
+// entrega: o servidor do jogo credita (moedas e skins, uma vez só por pedido) e confirma no site; o celular só mostra o
+// saldo novo (ele não grava moedas nem itens no banco)
 let entregando = false;
 async function receberComprasDoSite() {
   if (entregando || !lojaPronta) return;
@@ -46,23 +47,15 @@ async function receberComprasDoSite() {
   try {
     const lista = await lojaApi('GET', 'entregas');
     for (const o of lista || []) {
-      const marca = 'pedido:' + o.code;
-      if (!conta.itens().has(marca)) {
-        let moedas = 0;
-        for (const it of o.items || []) {
-          const sku = String(it.sku).toUpperCase();
-          const roupa = ROUPAS.find((r) => 'SKIN_' + r.key.toUpperCase() === sku);
-          const sa = SKINS_ARMA.find((s) => `SKINARMA_${s.arma}_${s.key}`.toUpperCase() === sku);
-          if (roupa) conta.ganhar('skin:' + roupa.key);
-          else if (sa) conta.ganhar(`skin_arma:${sa.arma}:${sa.key}`);
-          else moedas += (it.coins || 0) * (it.qty || 1);
-        }
-        if (moedas) conta.moedas = conta.moedas + moedas;
-        conta.ganhar(marca);  // registra o pedido junto do saldo
-        aviso(`Compra recebida: ${moedas ? '+' + fmt(moedas) + ' moedas' : (o.items || []).map((x) => x.name).join(', ')}`);
-        for (const c of $$('.chip-moedas span:not(.mais)')) c.textContent = fmt(conta.moedas);  // atualiza o saldo na tela
-      }
-      await lojaApi('POST', 'confirmar', { code: o.code });
+      const r = await lojaApi('POST', 'confirmar', { code: o.code });
+      if (!r || !r.ok) continue;  // não deu agora: o pedido continua na lista e vai na próxima
+      if (typeof r.moedas === 'number') conta.moedas = r.moedas;
+      for (const it of r.itens || []) conta.ganhar(it);
+      conta.ganhar('pedido:' + o.code);
+      for (const c of $$('.chip-moedas span:not(.mais)')) c.textContent = fmt(conta.moedas);  // atualiza o saldo na tela
+      if (!r.creditado) continue;
+      const nomes = (o.items || []).map((x) => x && x.name).filter(Boolean);
+      aviso(`Compra recebida: ${r.ganhou ? '+' + fmt(r.ganhou) + ' moedas' : nomes.join(', ')}`);
     }
   } catch (_) { /* sem internet: tenta de novo depois */ }
   finally { entregando = false; }

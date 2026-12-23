@@ -68,7 +68,7 @@ const ICONE = {
   play: '<svg width="22" height="22" viewBox="0 0 24 24" fill="#111827"><path d="M7 4v16l13-8z"/></svg>',
   skins: '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#F3F4F6" stroke-width="2"><path d="M3 10l9-6 9 6-9 6z"/><path d="M3 15l9 6 9-6"/></svg>',
   moedas: '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#FCD34D" stroke-width="2"><circle cx="12" cy="12" r="8"/><path d="M12 8v8M9.5 10.5h4a1.5 1.5 0 0 1 0 3h-3"/></svg>',
-  moeda: (t = 14) => `<svg width="${t}" height="${t}" viewBox="0 0 24 24" fill="#FCD34D"><circle cx="12" cy="12" r="9"/></svg>`,
+  moeda: (t = 14) => `<svg width="${t}" height="${t}" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10" fill="#E8930C"/><circle cx="12" cy="12" r="7.8" fill="#FCD34D"/><path d="M12 7.2l1.4 2.9 3.2.4-2.3 2.2.6 3.1L12 14.3l-2.9 1.5.6-3.1-2.3-2.2 3.2-.4z" fill="#E8930C"/></svg>`,
   armas: '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#F3F4F6" stroke-width="2"><path d="M3 10h14l3-2v4h-3l-2 2h-3l-1 5H8l1-5H3z"/></svg>',
   grupo: '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#F3F4F6" stroke-width="2"><circle cx="9" cy="8" r="3"/><path d="M3 20c0-3.3 2.7-6 6-6s6 2.7 6 6"/><circle cx="17" cy="9" r="2.5"/><path d="M16 14c2.8 0 5 2.2 5 5"/></svg>',
   engrenagem: '<svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true"><path fill="#F3F4F6" fill-rule="evenodd" d="M10.3 2h3.4l.5 2.6c.6.2 1.2.5 1.7.9l2.5-.9 1.7 2.9-2 1.8c.1.6.1 1.2 0 1.8l2 1.8-1.7 2.9-2.5-.9c-.5.4-1.1.7-1.7.9l-.5 2.6h-3.4l-.5-2.6c-.6-.2-1.2-.5-1.7-.9l-2.5.9-1.7-2.9 2-1.8c-.1-.6-.1-1.2 0-1.8l-2-1.8 1.7-2.9 2.5.9c.5-.4 1.1-.7 1.7-.9zM12 8.6a3.4 3.4 0 1 0 0 6.8 3.4 3.4 0 0 0 0-6.8z" transform="translate(0 1.5)"/></svg>',

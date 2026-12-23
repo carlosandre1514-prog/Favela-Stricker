@@ -20,48 +20,19 @@
 //   gastam o mesmo saldo) e grava o presente para quem recebe. A mesma chave (repetir o pedido, internet caindo) não
 //   cobra duas vezes. Precisa de acesso de administrador ao banco: variável FIREBASE_SERVICE_ACCOUNT (o JSON da conta
 //   de serviço do projeto, Firebase → Configurações → Contas de serviço → Gerar chave). Sem ela, os presentes ficam
-//   desligados (o jogo avisa) — nunca são feitos só pelo celular.
+//   desligados (o jogo avisa) — nunca são feitos só pelo celular. A skin já entra na conta de quem recebe (o celular
+//   não grava moedas nem itens: só o servidor, ver banco.js e docs/regras_firebase.json).
+//
+// Compra de skin com moedas (POST /api/social/comprar {item, chave}): preço do catálogo, saldo conferido e tirado com
+//   gravação condicional, skin gravada na conta; a mesma chave não cobra duas vezes (servidor/teste_compras.js).
 'use strict';
 const crypto = require('crypto');
 const { conferirLogin, limite } = require('./loja-nexus');
 const { presenteavel } = require('../web/catalogo.js');
 const painel = require('./painel');
 
-const PROJECT = process.env.FIREBASE_PROJECT_ID || 'navegador-f06a8';
-const DB = (process.env.FIREBASE_DB_URL || `https://${PROJECT}-default-rtdb.firebaseio.com`).replace(/\/$/, '');
+const { DB, lerComo, contaServico, tokenAdmin, bancoAdmin, chaveItem, saldo, cobrar, devolver } = require('./banco');
 const MODERADORES = new Set(String(process.env.MODERADORES || '').split(',').map((s) => s.trim()).filter(Boolean));
-
-// ---------------- banco: com o login da pessoa e como administrador ----------------
-async function lerComo(token, caminho) {
-  const r = await fetch(`${DB}/${caminho}.json?auth=${encodeURIComponent(token)}`, { signal: AbortSignal.timeout(8000) });
-  return r.ok ? r.json() : null;
-}
-let admin = { token: '', ate: 0 };
-const contaServico = (() => { try { return process.env.FIREBASE_SERVICE_ACCOUNT ? JSON.parse(process.env.FIREBASE_SERVICE_ACCOUNT) : null; } catch { return null; } })();
-async function tokenAdmin() {
-  if (!contaServico) return '';
-  if (admin.token && Date.now() < admin.ate) return admin.token;
-  const agora = Math.floor(Date.now() / 1000);
-  const b64 = (o) => Buffer.from(JSON.stringify(o)).toString('base64url');
-  const corpo = b64({ alg: 'RS256', typ: 'JWT' }) + '.' + b64({ iss: contaServico.client_email, aud: 'https://oauth2.googleapis.com/token', iat: agora, exp: agora + 3600,
-    scope: 'https://www.googleapis.com/auth/firebase.database https://www.googleapis.com/auth/userinfo.email' });
-  const assinatura = crypto.createSign('RSA-SHA256').update(corpo).sign(contaServico.private_key, 'base64url');
-  const r = await fetch('https://oauth2.googleapis.com/token', { method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
-    body: 'grant_type=urn%3Aietf%3Aparams%3Aoauth%3Agrant-type%3Ajwt-bearer&assertion=' + corpo + '.' + assinatura, signal: AbortSignal.timeout(10000) });
-  const j = await r.json();
-  if (!j.access_token) throw new Error('conta de serviço recusada');
-  admin = { token: j.access_token, ate: Date.now() + (Number(j.expires_in || 3600) - 300) * 1000 };
-  return admin.token;
-}
-async function bancoAdmin(metodo, caminho, corpo, cabecalhos = {}) {
-  const t = await tokenAdmin();
-  const r = await fetch(`${DB}/${caminho}.json?access_token=${encodeURIComponent(t)}`, {
-    method: metodo, headers: { ...(corpo !== undefined ? { 'Content-Type': 'application/json' } : {}), ...cabecalhos },
-    body: corpo !== undefined ? JSON.stringify(corpo) : undefined, signal: AbortSignal.timeout(10000) });
-  let dado = null;
-  try { dado = await r.json(); } catch {}
-  return { ok: r.ok, status: r.status, dado, etag: r.headers.get('ETag') || '' };
-}
 
 // ---------------- presentes ----------------
 function responder(res, status, corpo) {
@@ -69,9 +40,15 @@ function responder(res, status, corpo) {
   res.end(JSON.stringify(corpo));
 }
 function lerCorpo(req) {
-  return new Promise((ok) => { let s = ''; req.on('data', (c) => { s += c; if (s.length > 4096) req.destroy(); }); req.on('end', () => { try { ok(JSON.parse(s || '{}')); } catch { ok({}); } }); });
+  return new Promise((ok) => {
+    let s = '', feito = false;
+    const fim = (v) => { if (!feito) { feito = true; ok(v); } };
+    req.on('data', (c) => { s += c; if (s.length > 4096) { fim({}); req.destroy(); } });
+    req.on('end', () => { try { fim(JSON.parse(s || '{}')); } catch { fim({}); } });
+    req.on('error', () => fim({}));
+    req.on('close', () => fim({}));
+  });
 }
-const chaveItem = (item) => item.replace(/:/g, '|');  // ':' não pode em chave do Firebase (conta.js contaJson)
 const emAndamento = new Set();
 
 async function presente(eu, corpo) {
@@ -96,16 +73,9 @@ async function presente(eu, corpo) {
     if (tem.dado) return [409, { erro: 'seu amigo já tem essa skin' }];
     if (Object.values(pendentes.dado || {}).some((p) => p && p.item === item && p.estado === 'pendente')) return [409, { erro: 'seu amigo já tem essa skin esperando para abrir' }];
     // tira as moedas de quem dá (gravação condicional; tenta de novo se o saldo mudou no meio)
-    let moedas = null;
-    for (let t = 0; t < 4 && moedas === null; t++) {
-      const m = await bancoAdmin('GET', `usuarios/${eu.uid}/moedas`, undefined, { 'X-Firebase-ETag': 'true' });
-      const saldo = Number(m.dado) || 0;
-      if (saldo < skin.preco) return [402, { erro: `moedas insuficientes (precisa de ${skin.preco})`, moedas: saldo }];
-      const w = await bancoAdmin('PUT', `usuarios/${eu.uid}/moedas`, saldo - skin.preco, { 'if-match': m.etag });
-      if (w.ok) moedas = saldo - skin.preco;
-      else if (w.status !== 412) return [502, { erro: 'banco indisponível, tente de novo' }];
-    }
-    if (moedas === null) return [409, { erro: 'o saldo mudou, tente de novo' }];
+    const c = await cobrar(eu.uid, skin.preco);
+    if (c.erro) return [c.status, { erro: c.erro, ...(c.moedas !== undefined ? { moedas: c.moedas } : {}) }];
+    const moedas = c.moedas;
     const id = Date.now().toString(36) + crypto.randomBytes(4).toString('hex');
     const agora = { '.sv': 'timestamp' };
     const pe = perfilEu.dado || {}, pp = perfilPara.dado || {};
@@ -113,9 +83,10 @@ async function presente(eu, corpo) {
       [`presentes/${para}/${id}`]: { de: eu.uid, deNome: String(pe.nome || 'Amigo').slice(0, 16), deId: String(pe.id || ''), item, nome: skin.nome, raridade: skin.raridade, preco: skin.preco, em: agora, estado: 'pendente' },
       [`enviados/${eu.uid}/${id}`]: { para, paraNome: String(pp.nome || 'Amigo').slice(0, 16), item, nome: skin.nome, preco: skin.preco, em: agora },
       [log]: { id, moedas, em: agora },
+      [`usuarios/${para}/itens/${k}`]: true,  // a skin já é do amigo (abrir o presente só mostra; o celular não grava itens)
     });
     if (!r.ok) {  // não gravou o presente: devolve as moedas
-      await bancoAdmin('PATCH', `usuarios/${eu.uid}`, { moedas: { '.sv': { increment: skin.preco } } });
+      await devolver(eu.uid, skin.preco);
       return [502, { erro: 'não consegui entregar, suas moedas voltaram' }];
     }
     painel.evento('presente', eu.uid, { para: String(pp.nome || 'Amigo').slice(0, 16), item: skin.nome, moedas: skin.preco, valor: 0 });
@@ -123,6 +94,41 @@ async function presente(eu, corpo) {
   } finally { emAndamento.delete(trava); }
 }
 
+// ---------------- compra de skin com moedas ----------------
+// POST /api/social/comprar {item, chave}: o servidor confere o item no catálogo (web/catalogo.js, preço de lá, não do
+// celular), se a pessoa ainda não tem, tira as moedas (gravação condicional) e grava a skin. A mesma chave (repetir o
+// pedido, internet caindo) não cobra duas vezes.
+async function comprar(eu, corpo) {
+  const item = String(corpo.item || ''), chave = String(corpo.chave || '');
+  if (!/^[a-z0-9-]{8,40}$/.test(chave)) return [400, { erro: 'pedido inválido' }];
+  const skin = presenteavel(item);  // skins pagas do mercado
+  if (!skin) return [400, { erro: 'esse item não está à venda' }];
+  const log = `compras_log/${eu.uid}_${chave}`;
+  const ja = await bancoAdmin('GET', log);
+  if (!ja.ok) return [502, { erro: 'banco indisponível, tente de novo' }];
+  if (ja.dado) return [200, { ok: true, repetido: true, moedas: ja.dado.moedas }];  // repetiu: não cobra de novo
+  if (emAndamento.has(eu.uid)) return [429, { erro: 'aguarde a compra anterior terminar' }];
+  emAndamento.add(eu.uid);
+  try {
+    const k = chaveItem(item);
+    const tem = await bancoAdmin('GET', `usuarios/${eu.uid}/itens/${k}`);
+    if (!tem.ok) return [502, { erro: 'banco indisponível, tente de novo' }];
+    if (tem.dado) return [200, { ok: true, ja: true, moedas: await saldo(eu.uid) }];
+    const c = await cobrar(eu.uid, skin.preco);
+    if (c.erro) return [c.status, { erro: c.erro, ...(c.moedas !== undefined ? { moedas: c.moedas } : {}) }];
+    const r = await bancoAdmin('PATCH', '', {
+      [`usuarios/${eu.uid}/itens/${k}`]: true,
+      [log]: { item, preco: skin.preco, moedas: c.moedas, em: { '.sv': 'timestamp' } },
+    });
+    if (!r.ok) {  // não gravou a skin: devolve as moedas
+      await devolver(eu.uid, skin.preco);
+      return [502, { erro: 'não consegui gravar a compra, suas moedas voltaram' }];
+    }
+    return [200, { ok: true, moedas: c.moedas }];
+  } finally { emAndamento.delete(eu.uid); }
+}
+
+let saude = null;
 async function tratar(req, res, url) {
   if (!url.pathname.startsWith('/api/social/')) return false;
   res.setHeader('Access-Control-Allow-Origin', '*');
@@ -132,6 +138,8 @@ async function tratar(req, res, url) {
   // diagnóstico público (só sim/não, sem dado de ninguém): a chave de administrador está no servidor? as regras
   // publicadas no Firebase têm as partes de conversas, caixa e presentes? (sem elas, mensagens e presentes falham)
   if (req.method === 'GET' && url.pathname === '/api/social/saude') {
+    // (guardada por 1 minuto: sem login, chamar sem parar não vira uma leitura no Firebase a cada vez)
+    if (saude && Date.now() - saude.em < 60000) return responder(res, 200, saude.r), true;
     const r = { presentes: !!contaServico, chaveAceita: null, regras: null };
     if (contaServico) {
       try {
@@ -142,6 +150,7 @@ async function tratar(req, res, url) {
         r.regras = txt ? { conversas: txt.includes('"conversas"'), caixa: txt.includes('"caixa"'), presentes: txt.includes('"presentes"'), amigos: txt.includes('"amigos"') } : 'não li';
       } catch (e) { r.chaveAceita = false; }
     }
+    saude = { r, em: Date.now() };
     return responder(res, 200, r), true;
   }
   const eu = await conferirLogin(req);
@@ -152,6 +161,11 @@ async function tratar(req, res, url) {
     if (req.method === 'POST' && url.pathname === '/api/social/presente') {
       if (!contaServico) return responder(res, 503, { erro: 'presentes desligados no servidor (falta FIREBASE_SERVICE_ACCOUNT)' }), true;
       const [st, corpo] = await presente(eu, await lerCorpo(req));
+      return responder(res, st, corpo), true;
+    }
+    if (req.method === 'POST' && url.pathname === '/api/social/comprar') {
+      if (!contaServico) return responder(res, 503, { erro: 'compras desligadas no servidor (falta FIREBASE_SERVICE_ACCOUNT)' }), true;
+      const [st, corpo] = await comprar(eu, await lerCorpo(req));
       return responder(res, st, corpo), true;
     }
     responder(res, 404, { erro: 'rota não encontrada' });

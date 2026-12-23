@@ -696,7 +696,7 @@ void buildBlockCap(const CharacterParams& p, MeshBuilder& b) {
 // Cabelo 3D (ver Character.h). Cabeça: cubo de 0,15H centrado em 0,915H (frente em +0,07H).
 void buildBlockHair(const CharacterParams& p, Geo& g, uint32_t seed) {
     if (p.cabelo3d <= 0) return;
-    const float H = p.height, top = 0.99f * H;
+    const float H = p.height;
     const int tipo = p.cabelo3d;
     Rng r(seed * 2654435761u + 17u);
     // textura: com skin, um pedaço do desenho do cabelo do TOPO da cabeça; sem skin, branco (a cor vai no vértice)

@@ -53,7 +53,14 @@ Fontes das pichações e grafites (shaders/materials/fontes)
   (textos das licenças na mesma pasta; uso comercial permitido)
 
 Sons (app/src/main/assets/sons)
-  Sintetizados por tools/gerar_sons.py (tiros de cada arma, recarga, impacto, golpes, chuva e trovão): sem gravações de terceiros.
+  Sintetizados por tools/gerar_sons.py (tiro próprio de cada arma, passos em cada tipo de chão, recarga de cada arma,
+  kit médico, caixa de munição, impacto, golpes, chuva e trovão): sem gravações de terceiros.
+
+Caixa de munição e kit médico (shaders/kit/itens: caixa_municao, kit_medico_base, kit_medico_tampa, kit_injetor)
+  Modelos e texturas feitos por código (tools/gerar_itens.py): sem arquivos de terceiros.
+
+Imagens dos modos na tela Jogar (web/img/modo_*.webp) e fundos dos menus: fotos do próprio mapa do jogo,
+renderizadas pelo motor.
 
 (Plantas do kit de vegetação: saíram do jogo para ele ficar leve.)
 

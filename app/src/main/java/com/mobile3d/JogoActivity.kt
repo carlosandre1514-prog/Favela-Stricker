@@ -182,6 +182,15 @@ class JogoActivity : Activity() {
         web.webViewClient = object : WebViewClient() {
             override fun shouldInterceptRequest(view: WebView, req: WebResourceRequest): WebResourceResponse? =
                 if (req.url.host == "jogo.local") arquivoDaInterface(req.url.path ?: "/") else null
+            // as telas só navegam dentro do jogo: qualquer outro endereço abre no navegador do celular (uma página de fora
+            // nunca carrega aqui dentro, onde teria acesso à ponte "Nativo")
+            override fun shouldOverrideUrlLoading(view: WebView, req: WebResourceRequest): Boolean {
+                if (req.url.scheme == "https" && req.url.host == "jogo.local") return false
+                if (req.isForMainFrame && (req.url.scheme == "https" || req.url.scheme == "http")) {
+                    try { startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW, req.url)) } catch (_: Exception) {}
+                }
+                return true
+            }
             // o processo das telas morreu (o Android tirou memória dele): reabre em vez de fechar o jogo
             override fun onRenderProcessGone(view: WebView, detail: android.webkit.RenderProcessGoneDetail): Boolean {
                 diag.registrar("as telas (WebView) caíram · ${if (detail.didCrash()) "erro" else "falta de memória"}")

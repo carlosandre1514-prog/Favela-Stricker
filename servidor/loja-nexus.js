@@ -7,7 +7,7 @@
 // Rotas (todas com  Authorization: Bearer <idToken do Firebase do jogo>):
 //   POST /api/loja/entrar          registra o jogador no painel + "sessão iniciada"
 //   GET  /api/loja/entregas        compras feitas no site, pagas e verificadas, ainda não entregues
-//   POST /api/loja/confirmar       {"code":"NX-…"}  depois que o jogo creditou → pedido vira "Entregue"
+//   POST /api/loja/confirmar       {"code":"NX-…"}  o servidor credita (moedas e skins, uma vez só) → pedido vira "Entregue"
 //   POST /api/loja/evento          {"tipo":"session_start"|"install"}
 //
 // Variáveis de ambiente no Render do jogo:
@@ -22,6 +22,8 @@
 // com o próprio login da pessoa, então ninguém usa o ID de outro. Sem ID (regras antigas no banco): o uid.
 'use strict';
 const crypto = require('crypto');
+const banco = require('./banco');
+const { SKINS_ARMA } = require('../web/catalogo.js');
 
 const SITE = (process.env.NEXUS_URL || 'https://nexus-p70i.onrender.com').replace(/\/$/, '');
 const KEY = process.env.NEXUS_API_KEY || '';
@@ -105,7 +107,58 @@ function responder(res, status, corpo) {
   res.end(JSON.stringify(corpo));
 }
 function lerCorpo(req) {
-  return new Promise(ok => { let s = ''; req.on('data', c => { s += c; if (s.length > 4096) req.destroy(); }); req.on('end', () => { try { ok(JSON.parse(s || '{}')); } catch { ok({}); } }); });
+  return new Promise(ok => {
+    let s = '', feito = false;
+    const fim = (v) => { if (!feito) { feito = true; ok(v); } };
+    req.on('data', c => { s += c; if (s.length > 4096) { fim({}); req.destroy(); } });
+    req.on('end', () => { try { fim(JSON.parse(s || '{}')); } catch { fim({}); } });
+    req.on('error', () => fim({}));
+    req.on('close', () => fim({}));
+  });
+}
+
+// ---------------- entrega das compras do site (feita pelo servidor) ----------------
+// Pedidos pagos e verificados que ainda não foram entregues: pelo ID de 9 dígitos e pelo uid (compras de antes do ID)
+async function entregasDe(jogador, uid) {
+  const lista = await nexus('GET', '/deliveries?external_id=' + encodeURIComponent(jogador));
+  const antigas = jogador !== uid ? await nexus('GET', '/deliveries?external_id=' + encodeURIComponent(uid)).catch(() => []) : [];
+  return [...(Array.isArray(lista) ? lista : []), ...(Array.isArray(antigas) ? antigas : [])];
+}
+// o que um pedido dá: moedas (pacotes) e skins (SKINARMA_<ARMA>_<SKIN>, SKIN_<ROUPA>)
+function conteudoDoPedido(items) {
+  let moedas = 0;
+  const itens = [];
+  for (const it of Array.isArray(items) ? items : []) {
+    const sku = String((it && it.sku) || '').toUpperCase();
+    const sa = SKINS_ARMA.find((x) => `SKINARMA_${x.arma}_${x.key}`.toUpperCase() === sku);
+    const roupa = /^SKIN_([A-Z0-9_]{2,30})$/.exec(sku);
+    if (sa) itens.push(`skin_arma:${sa.arma}:${sa.key}`);
+    else if (roupa) itens.push('skin:' + roupa[1].toLowerCase());
+    else moedas += Math.max(0, Math.floor(Number(it && it.coins) || 0)) * Math.max(1, Math.floor(Number(it && it.qty) || 1));
+  }
+  return { moedas, itens };
+}
+// Credita um pedido na conta (uma vez só): marca entregas_nexus/<código> com gravação condicional e só então soma as
+// moedas e grava as skins. pendente = o pedido na lista de entregas do site (pago e não entregue); sem ele, não credita.
+// O app antigo creditava sozinho e marcava itens/pedido|<código>: com essa marca, o servidor só registra (não soma de novo).
+async function creditarPedido(uid, code, pendente) {
+  const reg = `entregas_nexus/${code}`;
+  const marca = `usuarios/${uid}/itens/${banco.chaveItem('pedido:' + code)}`;
+  const j = await banco.bancoAdmin('GET', reg, undefined, { 'X-Firebase-ETag': 'true' });
+  if (!j.ok) return { erro: true };
+  if (j.dado) return { jaEntregue: true, novo: false, creditado: false, moedas: await banco.saldo(uid) };  // já creditado antes
+  if (!pendente) return { novo: false, creditado: false, moedas: await banco.saldo(uid) };  // não pago (ou já entregue): nada
+  const { moedas, itens } = conteudoDoPedido(pendente.items);
+  const peloApp = (await banco.bancoAdmin('GET', marca)).dado === true;
+  const w = await banco.bancoAdmin('PUT', reg, { uid, moedas, itens, peloApp, em: { '.sv': 'timestamp' } }, { 'if-match': j.etag });
+  if (!w.ok) return w.status === 412 ? { jaEntregue: true, novo: false, creditado: false, moedas: await banco.saldo(uid) } : { erro: true };
+  if (peloApp) return { novo: true, creditado: false, moedas: await banco.saldo(uid) };
+  const patch = { [marca]: true };
+  if (moedas) patch[`usuarios/${uid}/moedas`] = { '.sv': { increment: moedas } };
+  for (const i of itens) patch[`usuarios/${uid}/itens/${banco.chaveItem(i)}`] = true;
+  const r = await banco.bancoAdmin('PATCH', '', patch);
+  if (!r.ok) { await banco.bancoAdmin('DELETE', reg); return { erro: true }; }  // não creditou: tira a marca (tenta de novo depois)
+  return { novo: true, creditado: true, ganhou: moedas, itens, moedas: await banco.saldo(uid) };
 }
 
 // Devolve true se a rota era da loja (já respondida).
@@ -131,22 +184,29 @@ async function tratar(req, res, url) {
     }
     if (rota === 'GET /api/loja/entregas') {
       // pelo ID; e pelo uid, das compras feitas antes de existir o ID
-      const lista = await nexus('GET', '/deliveries?external_id=' + encodeURIComponent(jogador));
-      const antigas = jogador !== eu.uid ? await nexus('GET', '/deliveries?external_id=' + encodeURIComponent(eu.uid)).catch(() => []) : [];
-      return responder(res, 200, [...lista, ...antigas].map(o => ({ code: o.code, total_cents: o.total_cents, items: o.items }))), true;
+      const lista = await entregasDe(jogador, eu.uid);
+      return responder(res, 200, lista.map(o => ({ code: o.code, total_cents: o.total_cents, items: o.items }))), true;
     }
     if (rota === 'POST /api/loja/confirmar') {
       const { code } = await lerCorpo(req);
       if (!/^NX-[A-Z0-9]{4}-[A-Z0-9]{4}$/.test(String(code || ''))) return responder(res, 400, { erro: 'pedido inválido' }), true;
       const o = await nexus('GET', '/purchases/' + code);
       if (o.external_player_id !== jogador && o.external_player_id !== eu.uid) return responder(res, 403, { erro: 'esse pedido é de outro jogador' }), true;
+      // o servidor credita (moedas e skins) antes de confirmar no site; só pedido pago e ainda não entregue. Sem a chave
+      // de administrador do banco não confirma (o pedido fica esperando: nunca é confirmado sem entregar)
+      if (!banco.contaServico) return responder(res, 503, { erro: 'entrega desligada no servidor (falta FIREBASE_SERVICE_ACCOUNT)' }), true;
+      const pendente = (await entregasDe(jogador, eu.uid)).find((x) => x && x.code === code);
+      const entrega = await creditarPedido(eu.uid, code, pendente);
+      if (entrega.erro) return responder(res, 502, { erro: 'banco indisponível, tente de novo' }), true;
+      if (!pendente && !entrega.jaEntregue) return responder(res, 409, { erro: 'pedido não está pago ou já foi entregue', moedas: entrega.moedas }), true;
       await nexus('POST', `/deliveries/${code}/ack`);
-      // painel: compra em reais (o valor vem do pedido conferido no site da loja, não do celular)
-      if (Number.isFinite(Number(o.total_cents))) {
+      // painel: compra em reais (o valor vem do pedido conferido no site da loja, não do celular), uma vez por pedido
+      if (entrega.novo && Number.isFinite(Number(o.total_cents))) {
         const itens = Array.isArray(o.items) ? o.items.map((i) => (i && (i.name || i.title || i.sku)) || '').filter(Boolean).join(', ') : '';
         require('./painel').evento('transacao', eu.uid, { valor: Number(o.total_cents) / 100, item: itens.slice(0, 120), tipo: 'compra', pedido: code });
       }
-      return responder(res, 200, { ok: true }), true;
+      return responder(res, 200, { ok: true, servidor: true, creditado: !!entrega.creditado, moedas: entrega.moedas,
+        ganhou: entrega.ganhou || 0, itens: entrega.itens || [] }), true;
     }
     if (rota === 'POST /api/loja/evento') {
       const { tipo } = await lerCorpo(req);

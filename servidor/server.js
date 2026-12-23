@@ -33,6 +33,11 @@ const FILA_PULA = 64 * 1024;        // celular atrasado (internet ruim): pula pa
 const FILA_CORTA = 2 * 1024 * 1024; // travado de vez: desconecta (não deixa a memória do servidor estourar)
 const MSGS_POR_SEGUNDO = 200;       // estado 20/s + voz 50/s + eventos: folga grande; acima disso ignora
 const MSGS_CORTA = 600;             // abuso (bug ou trapaça): desconecta
+// conexões abertas ao mesmo tempo por endereço (partidas + chat): uma pessoa (ou um robô) sozinha não ocupa todas as
+// salas do servidor; folgado para casas e redes de celular com muita gente atrás do mesmo endereço
+const MAX_POR_IP = +process.env.MAX_POR_IP || 60;
+const conexoesPorIp = new Map();
+const ipDe = (req) => String(req.headers['x-forwarded-for'] || '').split(',')[0].trim() || req.socket.remoteAddress || '';
 
 const TIPOS = {
   '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8',
@@ -61,7 +66,7 @@ const servidor = http.createServer(async (req, res) => {
   let arq = path.normalize(caminho).replace(/^([/\\])+/, '');
   if (!arq || arq.endsWith('/')) arq += 'index.html';
   const cheio = path.join(WEB, arq);
-  if (!cheio.startsWith(WEB)) { res.writeHead(403); res.end(); return; }
+  if (!cheio.startsWith(WEB + path.sep)) { res.writeHead(403); res.end(); return; }
   // O pacote grande vai só comprimido (favela.data.gz) e, se passar do limite do GitHub, em partes (.gz.000, .gz.001…)
   // (os arquivos do site não mudam com o servidor ligado: a procura fica guardada, sem ler o disco a cada pedido)
   let comGz = versoesGz.get(cheio);
@@ -78,6 +83,7 @@ const servidor = http.createServer(async (req, res) => {
     const ext = path.extname(cheio);
     const cab = {
       'Content-Type': TIPOS[ext] || 'application/octet-stream',
+      'X-Content-Type-Options': 'nosniff',
       // o pacote grande (modelos e texturas) fica guardado no navegador; a página sempre é buscada de novo
       'Cache-Control': ext === '.html' ? 'no-cache' : 'public, max-age=3600',
     };
@@ -135,10 +141,17 @@ const wss = new WebSocketServer({ noServer: true, maxPayload: 32 * 1024 });
 const wssChat = new WebSocketServer({ noServer: true, maxPayload: 4096 });
 social.ligarChat(wssChat);
 servidor.on('upgrade', (req, socket, cabeca) => {
-  const caminho = new URL(req.url, 'http://x').pathname;
+  let caminho = '';
+  try { caminho = new URL(req.url, 'http://x').pathname; } catch (_) {}
   const alvo = caminho === '/partida' ? wss : caminho === '/chat' ? wssChat : null;
   if (!alvo) { socket.destroy(); return; }
-  alvo.handleUpgrade(req, socket, cabeca, (ws) => alvo.emit('connection', ws, req));
+  const ip = ipDe(req);
+  if ((conexoesPorIp.get(ip) || 0) >= MAX_POR_IP) { socket.write('HTTP/1.1 429 Too Many Requests\r\nConnection: close\r\n\r\n'); socket.destroy(); return; }
+  alvo.handleUpgrade(req, socket, cabeca, (ws) => {
+    conexoesPorIp.set(ip, (conexoesPorIp.get(ip) || 0) + 1);
+    ws.once('close', () => { const n = (conexoesPorIp.get(ip) || 1) - 1; if (n > 0) conexoesPorIp.set(ip, n); else conexoesPorIp.delete(ip); });
+    alvo.emit('connection', ws, req);
+  });
 });
 
 // manda sem deixar acumular: se a fila desta pessoa já está grande, pula (o próximo pacote traz o estado novo)

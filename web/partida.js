@@ -226,7 +226,8 @@ function montarHud(online, br = false) {
     <div id="zona-andar" class="toque so-toque"></div><div id="zona-olhar" class="toque so-toque"></div>
     <canvas id="luneta"></canvas><div id="dano"></div>
     <canvas id="mira" width="128" height="128" style="width:64px;height:64px"></canvas>
-    <div id="vida" class="caixa">${ICONE.coracao}<div class="trilho"><div class="barra"></div></div><b id="hp">100</b></div>
+    <div id="vida" class="caixa">${ICONE.coracao}<div class="trilho"><div class="rastro"></div><div class="barra"></div></div><b id="hp">100</b></div>
+    <div id="vida-baixa"></div>
     <div id="info"><span id="dinheiro">$ 0</span><span id="kd">0 abates · 0 mortes</span></div>
     ${placar}
     <div id="rede" style="display:${online ? '' : 'none'}"></div>
@@ -376,8 +377,13 @@ function atualizarHud(j) {
   if (!t || !t.isConnected) return;
   const hp = j.vida | 0, max = Math.max(1, j.vidaMax | 0);
   const barra = $('#vida .barra', t);
-  hSt(barra, 'width', (100 * hp / max) + '%');
-  hSt(barra, 'background', hp > 50 ? '#4ADE80' : hp > 25 ? '#FBBF24' : '#F87171');
+  const pct = (100 * hp / max) + '%';
+  hSt(barra, 'width', pct);
+  hSt($('#vida .rastro', t), 'width', pct);  // (o rastro tem transição com atraso: mostra quanto acabou de perder)
+  const nivelVida = hp > 50 ? 'alta' : hp > 25 ? 'media' : 'baixa';
+  const caixaVida = $('#vida', t);
+  if (caixaVida && caixaVida._nv !== nivelVida) { caixaVida.dataset.nivel = nivelVida; caixaVida._nv = nivelVida; }
+  hSt($('#vida-baixa', t), 'opacity', hp > 0 && hp <= 30 ? String(0.35 + 0.65 * (1 - hp / 30)) : '0');
   hTx($('#hp', t), String(hp));
   hTx($('#dinheiro', t), j.modo === 1 ? (j.br ? `TIME ${j.br.meuTime}` : '') : '$ ' + fmt(j.dinheiro | 0));
   hTx($('#kd', t), `${j.abates | 0} abate${(j.abates | 0) === 1 ? '' : 's'} · ${j.mortes | 0} morte${(j.mortes | 0) === 1 ? '' : 's'}`);
@@ -403,11 +409,16 @@ function atualizarHud(j) {
     const sk = conta.skinArma(a.arma);
     const src = `armas/${a.arma}${sk ? '_' + sk : ''}.png`;
     const img = s.querySelector('img');
-    if (img.getAttribute('src') !== src) img.src = src;
+    if (img.getAttribute('src') !== src) {
+      img.style.visibility = '';
+      img.onerror = () => { img.style.visibility = 'hidden'; };
+      img.src = src;
+    }
     const recarregando = j.recarregando && i === j.slot;
     const sp = s.querySelector('span');
-    hTx(sp, recarregando ? 'recarregando…' : `${a.balas} / ${a.reserva < 0 ? '∞' : a.reserva}`);
-    hSt(sp, 'color', a.balas === 0 && !recarregando ? '#F87171' : '#F3F4F6');
+    hHtml(sp, recarregando ? 'recarregando…' : `<b>${a.balas | 0}</b>/${a.reserva < 0 ? '∞' : a.reserva | 0}`);
+    s.classList.toggle('sem-bala', a.balas === 0 && !recarregando);
+    s.classList.toggle('pouca-bala', a.balas > 0 && !recarregando && a.balas <= Math.max(2, Math.ceil((armaPorKey(a.arma).pente || 30) * 0.25)));
   });
   hSt($('#b-trocar', t), 'display', armas.length > 1 ? '' : 'none');
   // mira e luneta
@@ -454,7 +465,7 @@ function atualizarHud(j) {
     if (!f.a) return / eliminado$/.test(f.v) ? `<span><b style="color:${corTime(f.vt)}">${esc(f.v)}</b></span>` : `<span><b style="color:${corTime(f.vt)}">${esc(f.v)}</b> caiu</span>`;
     const s = ABATES_SKIN[f.skin];
     if (s) return `<span class="abate-${s.classe}"><b style="color:${corTime(f.at)}">${f.voce ? 'Você' : esc(f.a)}</b> <i>${s.frase}</i> <b style="color:${corTime(f.vt)}">${esc(f.v)}</b> · <em>${s.arma}</em></span>`;
-    return `<span><b style="color:${corTime(f.at)}">${f.voce ? 'Você' : esc(f.a)}</b> abateu <b style="color:${corTime(f.vt)}">${esc(f.v)}</b>${f.arma ? ' · ' + esc(f.arma) : ''}</span>`;
+    return `<span${f.voce ? ' class="meu"' : ''}><b style="color:${corTime(f.at)}">${f.voce ? 'Você' : esc(f.a)}</b> abateu <b style="color:${corTime(f.vt)}">${esc(f.v)}</b>${f.arma ? ' · ' + esc(f.arma) : ''}</span>`;
   }).join(''));
   // minimapa: no Leve e no Padrão 4 vezes por segundo (é um desenho inteiro a cada vez)
   const agora = performance.now();

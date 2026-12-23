@@ -209,37 +209,41 @@ function telaInicio() {
     setTimeout(tentar, 1500);
   }
   const d = destaqueDoMercado();
+  // topo: logo, moedas, amigos, chat, configurações e o cartão da conta; esquerda: o menu; meio: o personagem
+  // (arrasta para girar); direita: o destaque do mercado e o JOGAR
   const t = mostrar(html(`<div class="tela sobre-mapa" id="inicio" style="padding:0">
-    <div class="esquerda">
-      <div class="coluna" style="gap:4px">
-        <div class="logo-fs"><svg class="coroa" viewBox="0 0 40 26" aria-hidden="true"><path d="M3 23 L6 6 L14 15 L20 3 L26 15 L34 6 L37 23 Z" fill="none" stroke="#FBBF24" stroke-width="3" stroke-linejoin="round"/></svg>
+    <div class="home-topo">
+      <div class="logo-fs"><svg class="coroa" viewBox="0 0 40 26" aria-hidden="true"><path d="M3 23 L6 6 L14 15 L20 3 L26 15 L34 6 L37 23 Z" fill="none" stroke="#FFC531" stroke-width="3" stroke-linejoin="round"/></svg>
         <span class="bebas favela">FAVELA</span><span class="bebas strike">STRIKE</span></div>
-        <span style="font-size:11px;color:#D1D5DB;letter-spacing:2px;font-weight:700">RESSURGÊNCIA · POLÍCIA x BANDIDOS</span>
-      </div>
-      <button class="btn btn-ouro btn-grande" id="i-jogar" style="width:260px">${ICONE.play} JOGAR</button>
-      <button class="btn btn-ouro btn-medio" data-ir="multi" style="width:260px">${ICONE.grupo} MULTIPLAYER</button>
-      <div class="grade">
-        <button class="btn btn-fraco" data-ir="mercado">${ICONE.skins} Skins</button>
-        <button class="btn btn-fraco" data-ir="armas">${ICONE.armas} Arsenal</button>
-        <button class="btn btn-fraco" data-ir="historico" style="grid-column:1 / -1">${ICONE.relogio} Histórico de partidas</button>
-      </div>
-    </div>
-    <div class="direita-topo">
+      <span class="cresce"></span>
       ${chipMoedas()}
-      <button class="chip amigos" data-ir="amigos" aria-label="Amigos">${ICONE.grupo}<span>Amigos</span><b class="badge-amigos" style="display:none">0</b></button>
-      <button class="chip" data-ir="chat" aria-label="Chat global"><span>💬</span><span>Chat</span></button>
-      <button class="chip engrenagem" data-ir="config" aria-label="Configurações">${ICONE.engrenagem}</button>
+      <button class="ico-btn" data-ir="amigos" aria-label="Amigos">${ICONE.grupo}<b class="badge-amigos" style="display:none">0</b></button>
+      <button class="ico-btn" data-ir="chat" aria-label="Chat global">${ICONE.chat}</button>
+      <button class="ico-btn" data-ir="config" aria-label="Configurações">${ICONE.engrenagem}</button>
       ${cartaoConta()}
     </div>
+    <nav class="home-menu" aria-label="Menu">
+      <button data-ir="mercado" style="--c:#B76BFF"><span class="ic">${ICONE.loja}</span><span class="txt"><b>MERCADO</b><small>skins de arma</small></span></button>
+      <button data-ir="armas" style="--c:#4C9BFF"><span class="ic">${ICONE.mira}</span><span class="txt"><b>ARSENAL</b><small>equipar as suas skins</small></span></button>
+      <button data-ir="moedas" style="--c:#FFC531"><span class="ic">${ICONE.pilha}</span><span class="txt"><b>MOEDAS</b><small>comprar com Pix</small></span></button>
+      <button data-ir="historico" style="--c:#34D399"><span class="ic">${ICONE.historico}</span><span class="txt"><b>HISTÓRICO</b><small>as suas partidas</small></span></button>
+    </nav>
     ${bonecoInicio()}
+    <div class="home-direita">
+      <button class="destaque" data-ir="mercado" style="--rc:var(--raro-${d.raridade})">
+        <div class="linha" style="gap:6px"><span class="etiqueta fundo-${d.raridade}">${RARIDADES[d.raridade].toUpperCase()}</span>${d.novo ? '<span class="etiqueta" style="background:var(--grad-vermelho);color:#fff">NOVO</span>' : ''}
+          <span class="cresce"></span><span class="rot-destaque">${d.tem ? 'VOCÊ JÁ TEM' : 'DESTAQUE'}</span></div>
+        <img src="armas/${d.arma}_${d.key}.png" alt="${esc(d.nome)}">
+        <div class="linha" style="justify-content:space-between;gap:8px"><span class="bebas" style="font-size:19px;line-height:1">${esc(d.nome.toUpperCase())}</span>
+          <span class="linha" style="gap:5px;font-size:14px;font-weight:800;color:#FFD966;flex:none">${ICONE.moeda(14)} ${fmt(d.preco)}</span></div>
+      </button>
+      <div class="home-jogar">
+        <span class="modo-legenda"><span class="ponto-on on"></span>RESSURGÊNCIA · POLÍCIA x BANDIDOS</span>
+        <button class="btn btn-ouro btn-grande" id="i-jogar">${ICONE.play} JOGAR</button>
+        <button class="btn btn-azul btn-medio" data-ir="multi">${ICONE.grupo} MULTIPLAYER</button>
+      </div>
+    </div>
     <span class="versao">Favela Strike ${esc(VERSAO)}</span>
-    <button class="destaque" data-ir="mercado">
-      <div class="linha" style="gap:8px"><span class="etiqueta fundo-${d.raridade}">${RARIDADES[d.raridade].toUpperCase()}</span>${d.novo ? '<span class="etiqueta" style="background:#DC2626;color:#fff">NOVO</span>' : ''}
-        <span class="dica" style="color:#D1D5DB">${d.tem ? 'Você já tem · destaque do mercado' : 'Destaque do mercado'}</span></div>
-      <img src="armas/${d.arma}_${d.key}.png" alt="${esc(d.nome)}">
-      <div class="linha" style="justify-content:space-between"><span class="bebas" style="font-size:21px">${esc(d.nome.toUpperCase().replace(' ', ' · '))}</span>
-        <span class="linha" style="gap:6px;font-size:15px;font-weight:800;color:#FCD34D">${ICONE.moeda(14)} ${fmt(d.preco)}</span></div>
-    </button>
   </div>`), 'inicio');
   ligarAtalhos(t);
   ligarGiroBoneco(t);
@@ -255,16 +259,20 @@ function telaModo(categoria) {
   motor.girarMenu(true);
   const cat = categoria || guardado.get('categoria_modo', 'online');
   guardado.set('categoria_modo', cat);
+  // cada cartão com a foto do mapa em cima (img/modo_*.webp), o nome por cima da foto e o texto embaixo
+  const FOTO_MODO = { br: 'modo_br', 'off-br': 'modo_br', pvb: 'modo_pvb', 'off-pvb': 'modo_pvb', sala: 'modo_sala' };
   const cartao = (id, cor, icone, nome, sub, texto, tags, rodape, botao) => `<button class="modo-cartao" data-id="${id}" style="--cor:${cor}">
-      <div class="linha" style="gap:12px"><div class="icone" style="background:${cor}">${icone}</div>
-        <div class="coluna" style="gap:0"><span class="nome">${nome}</span><span class="sub">${sub}</span></div></div>
-      <span class="texto">${texto}</span><span class="cresce"></span>
-      <div class="linha" style="gap:6px;flex-wrap:wrap">${tags.map((x) => `<span class="tag">${x}</span>`).join('')}</div>
-      <div class="linha" style="justify-content:space-between;align-items:center"><span class="rodape">${rodape}</span><span class="entrar">${botao}</span></div></button>`;
+      <span class="modo-foto" style="background-image:url(img/${FOTO_MODO[id]}.webp)"></span>
+      <div class="linha modo-cab" style="gap:10px"><div class="icone" style="background:${cor}">${icone}</div>
+        <div class="coluna" style="gap:0;min-width:0"><span class="nome">${nome}</span><span class="sub">${sub}</span></div></div>
+      <div class="modo-corpo">
+        <span class="texto">${texto}</span><span class="cresce"></span>
+        <div class="linha" style="gap:6px;flex-wrap:wrap">${tags.map((x) => `<span class="tag">${x}</span>`).join('')}</div>
+        <div class="linha" style="justify-content:space-between;align-items:center;gap:8px"><span class="rodape">${rodape}</span><span class="entrar">${botao}</span></div></div></button>`;
   const online = cat === 'online';
   const cartoes = online ? [
     cartao('br', '#DC2626', ICONE.grupo, 'RESSURGÊNCIA', 'BATTLE ROYALE ONLINE', 'Até 40 pessoas em times de 1 a 4: cada time nasce junto, longe dos outros. Caiu? Volta em 10 s perto do time. A zona fecha: o último time de pé vence.',
-      ['solo · duo · trio · squad', 'voz do time', 'com amigos'], '~8 min · só gente de verdade', 'JOGAR'),
+      ['solo a squad', 'voz do time', 'com amigos'], '~8 min · só gente de verdade', 'JOGAR'),
     cartao('pvb', '#3B82F6', ICONE.escudo, 'POLÍCIA x BANDIDOS', '5 CONTRA 5 ONLINE', 'Sala com código para jogar com os amigos: cada um escolhe o lado. Até 50 abates ou 20 min, loja de armas na base.',
       ['até 10 pessoas', 'voz do time'], 'crie a sala e mande o código', 'JOGAR'),
     cartao('sala', '#F59E0B', ICONE.play, 'CRIAR SALA', 'OU ENTRAR COM CÓDIGO', 'Monte a sua sala de Polícia x Bandidos ou de Ressurgência e chame os amigos pelo código (ou entre na sala de alguém).',
@@ -332,23 +340,30 @@ function telaCriarSala() {
 
 function telaLado() {
   motor.girarMenu(true);
+  // os personagens de cada lado (do catálogo): o equipado na frente, o outro atrás
+  const doLado = (time) => { const eq = conta.roupa(time); return [eq, ...ROUPAS.filter((r) => r.time === time && r !== eq)]; };
+  const nomes = (time) => ROUPAS.filter((r) => r.time === time).map((r) => r.nome);
+  const lista = (v) => (v.length > 1 ? v.slice(0, -1).join(', ') + ' e ' + v[v.length - 1] : v.join(''));
+  const retratos = (time) => doLado(time).slice(0, 2).map((r, i) => `<img class="lado-retrato ${i ? 'segundo' : ''}" src="retratos/${r.key}.png" alt="">`).reverse().join('');
   const t = mostrar(html(`<div class="tela">
     <div class="lados">
       <button class="lado pol" data-time="0">
-        <div class="linha" style="gap:12px"><div class="icone" style="background:#3B82F6">${ICONE.escudo}</div><span class="nome" style="color:#93C5FD">POLÍCIA</span></div>
+        ${retratos(0)}
+        <div class="linha" style="gap:12px"><div class="icone" style="background:var(--grad-azul)">${ICONE.escudo}</div><span class="nome" style="color:#9CC3FF">POLÍCIA</span></div>
         <span class="texto" style="color:#DBEAFE">Nasce fora da favela, na rua dos prédios. Sobe as escadarias para tomar o morro.</span>
         <span class="cresce"></span>
-        <div class="linha" style="gap:6px;flex-wrap:wrap"><span class="tag" style="background:rgba(59,130,246,.22);color:#DBEAFE">M4A1 · Sub 9mm · Doze</span>
-          <span class="tag" style="background:rgba(59,130,246,.22);color:#DBEAFE">5 fardas grátis: Soldado, PM, BOPE, Selva, Choque</span></div>
-        <div class="linha" style="justify-content:space-between"><span style="font-size:12px;color:#BFDBFE">4 robôs + você</span><span class="entrar" style="background:#3B82F6">ENTRAR</span></div>
+        <div class="linha" style="gap:6px;flex-wrap:wrap"><span class="tag" style="background:rgba(47,123,255,.24);color:#DBEAFE">M4A1 · Sub 9mm · Doze</span>
+          <span class="tag" style="background:rgba(47,123,255,.24);color:#DBEAFE">${esc(lista(nomes(0)))}</span></div>
+        <div class="linha" style="justify-content:space-between"><span style="font-size:12px;color:#BFDBFE">4 robôs + você</span><span class="entrar" style="background:var(--grad-azul)">ENTRAR</span></div>
       </button>
       <button class="lado ban" data-time="1">
-        <div class="linha" style="gap:12px"><div class="icone" style="background:#F59E0B">${ICONE.morro}</div><span class="nome" style="color:#FCD34D">BANDIDOS</span></div>
+        ${retratos(1)}
+        <div class="linha" style="gap:12px"><div class="icone" style="background:linear-gradient(180deg,#FFC867,#FF9F1C 55%,#E07B00)">${ICONE.morro}</div><span class="nome" style="color:#FFD966">BANDIDOS</span></div>
         <span class="texto" style="color:#FEF3C7">Nasce na quadra, dentro da favela. Com polícia na quadra, nasce num canto do morro sem policial.</span>
         <span class="cresce"></span>
-        <div class="linha" style="gap:6px;flex-wrap:wrap"><span class="tag" style="background:rgba(245,158,11,.22);color:#FEF3C7">AK-47 · Sub 9mm · Doze</span>
-          <span class="tag" style="background:rgba(245,158,11,.22);color:#FEF3C7">4 roupas grátis com colete: Malandro, Vapor, Olheiro, Frente</span></div>
-        <div class="linha" style="justify-content:space-between"><span style="font-size:12px;color:#FDE68A">4 robôs + você</span><span class="entrar" style="background:#F59E0B;color:#111827">ENTRAR</span></div>
+        <div class="linha" style="gap:6px;flex-wrap:wrap"><span class="tag" style="background:rgba(255,159,28,.24);color:#FEF3C7">AK-47 · Sub 9mm · Doze</span>
+          <span class="tag" style="background:rgba(255,159,28,.24);color:#FEF3C7">${esc(lista(nomes(1)))}</span></div>
+        <div class="linha" style="justify-content:space-between"><span style="font-size:12px;color:#FDE68A">4 robôs + você</span><span class="entrar" style="background:linear-gradient(180deg,#FFC867,#FF9F1C 55%,#E07B00);color:#1B1405">ENTRAR</span></div>
       </button>
     </div></div>`), 'lado');
   t.prepend(topo('ESCOLHA SEU LADO', () => telaModo('offline'), '', '<span class="dica">Partida até 50 abates · 20 min</span>'));
@@ -364,8 +379,8 @@ function telaRoupa(time, pronto, modo = 0) {
   const t = mostrar(html(`<div class="tela tela-roupa"><div class="linha cresce" style="gap:16px;align-items:stretch;min-height:0">
     <div class="roupa-palco" id="r-palco"></div>
     <div class="coluna cresce" style="gap:10px;min-width:0">
-      ${br ? `<div class="lados-roupa"><button data-lado="0"><span class="bebas">POLÍCIA</span><small>5 fardas</small></button>
-        <button data-lado="1"><span class="bebas">BANDIDOS</span><small>4 roupas com colete</small></button></div>` : ''}
+      ${br ? `<div class="lados-roupa">${[0, 1].map((l) => { const q = ROUPAS.filter((r) => r.time === l).length;
+        return `<button data-lado="${l}"><span class="bebas">${l ? 'BANDIDOS' : 'POLÍCIA'}</span><small>${q} personage${q === 1 ? 'm' : 'ns'}</small></button>`; }).join('')}</div>` : ''}
       <div class="grade-roupas" id="r-grade"></div>
       <div class="linha" style="gap:10px;align-items:center"><span class="dica cresce">As armas você escolhe dentro da partida, no aquecimento (antes de valer)</span>
         <button class="btn btn-ouro btn-grande" id="r-ir" style="height:48px;font-size:24px;min-width:200px">${pronto ? 'PRONTO' : br ? `${ICONE.play} CONTINUAR` : `${ICONE.play} COMEÇAR`}</button></div>
@@ -409,7 +424,18 @@ async function comprarComMoedas(nome, preco, id) {
     return false;
   }
   if (!(await confirmar('Comprar ' + nome + '?', `Custa ${fmt(preco)} moedas. Você tem ${fmt(tem)}.`, 'Comprar'))) return false;
-  conta.moedas = tem - preco;
+  if (fb && fb.token) {
+    // com conta: quem cobra e grava a skin é o servidor (o preço vem do catálogo dele); a mesma chave não cobra 2 vezes
+    const chave = (crypto.randomUUID ? crypto.randomUUID() : Date.now().toString(36) + Math.random().toString(36).slice(2)).slice(0, 36);
+    let r = await socialApi('POST', 'comprar', { item: id, chave });
+    if (r.status === 0) r = await socialApi('POST', 'comprar', { item: id, chave });  // caiu a internet: tenta de novo
+    if (typeof r.moedas === 'number') conta.moedas = r.moedas;
+    for (const c of $$('.chip-moedas span:not(.mais)')) c.textContent = fmt(conta.moedas);
+    if (!r.ok) {
+      janela('Não deu para comprar', r.status === 0 ? 'Sem conexão com o servidor do jogo (ele pode estar acordando: espere uns 30 segundos e tente de novo).' : (r.erro || 'Tente de novo.'));
+      return false;
+    }
+  } else conta.moedas = tem - preco;  // sem conta: só neste aparelho
   conta.ganhar(id);
   if (typeof painel !== 'undefined') painel.ev('compra_moedas', { item: nome, moedas: preco, id: String(id).slice(0, 60) });
   aviso('Comprado: ' + nome);
@@ -480,7 +506,7 @@ function telaMercado(aba = 'todas', selId = null) {
   ligarAtalhos(tp);
   for (const b of $$('[data-aba]', t)) b.onclick = () => telaMercado(b.dataset.aba);
   const desenhar = () => {
-    $('#m-grade', t).innerHTML = itens.map((it) => `<button class="item ${it === sel ? 'sel' : ''}" data-id="${it.id}">
+    $('#m-grade', t).innerHTML = itens.map((it) => `<button class="item raro-${it.raridade} ${it === sel ? 'sel' : ''}" data-id="${it.id}">
       <img src="armas/${it.arma}_${it.key}.png" alt=""><span class="n">${esc(it.nome)}</span><span class="r raridade-${it.raridade}">${RARIDADES[it.raridade]}</span>
       <span class="p ${it.tem ? 'verde' : 'amarelo'}">${it.tem ? '✓ COMPRADO' : `${ICONE.moeda(12)} ${fmt(it.preco)}`}</span></button>`).join('');
     for (const d of $$('.item', t)) d.onclick = () => { sel = itens.find((x) => x.id === d.dataset.id); desenhar(); };
@@ -570,7 +596,7 @@ function telaArmas(armaSel = null) {
         <span class="p ${!sk ? 'verde' : 'azul'}">${!sk ? 'EQUIPADA' : 'EQUIPAR'}</span></button>` +
       skinsDe(arma).sort((a, b) => conta.temSkinArma(b) - conta.temSkinArma(a)).map((x) => {
         const tem = conta.temSkinArma(x);
-        return `<button class="item ${x.key === sk ? 'sel' : ''} ${tem ? '' : 'travado'}" ${tem ? `data-skin="${x.key}"` : `data-loja="${x.key}"`}>
+        return `<button class="item raro-${x.raridade} ${x.key === sk ? 'sel' : ''} ${tem ? '' : 'travado'}" ${tem ? `data-skin="${x.key}"` : `data-loja="${x.key}"`}>
           <img src="armas/${x.arma}_${x.key}.png" alt=""><span class="n">${esc(x.nome)}</span>
           <span class="r raridade-${x.raridade}">${RARIDADES[x.raridade]}</span>
           <span class="p ${x.key === sk ? 'verde' : tem ? 'azul' : 'amarelo'}">${x.key === sk ? 'EQUIPADA' : tem ? 'EQUIPAR' : `🔒 ${ICONE.moeda(11)} ${fmt(x.preco)}`}</span></button>`;
@@ -954,17 +980,17 @@ function telaRessurgencia() {
       <span class="cresce"></span><span class="dica">${g && !souLider ? 'o líder escolhe o formato e procura a partida' : ''}</span></div>
     <div class="linha cresce" style="align-items:stretch;gap:14px">
       <div class="cartao coluna cresce" style="border-color:rgba(248,113,113,.5);background:linear-gradient(160deg,#3B0D0D,#1A0B0B)">
-        <span class="bebas" style="font-size:34px;color:#FCA5A5">PARTIDA RÁPIDA · ${FORMATOS[formato].nome.toUpperCase()}</span>
+        <span class="bebas" style="font-size:28px;line-height:1;color:#FCA5A5;white-space:nowrap">PARTIDA RÁPIDA · ${FORMATOS[formato].nome.toUpperCase()}</span>
         <div class="grupo-vagas">${vagas.map((m, i) => m
           ? `<div class="vaga cheia"><b>${esc(m[1].nome || 'Jogador')}</b><span class="dica">${i === 0 || m[1].lider ? 'líder' : 'no grupo'}</span></div>`
           : `<button class="vaga" data-convidar ${souLider ? '' : 'disabled'}>+ convidar amigo</button>`).join('')}</div>
         <span class="cresce"></span>
-        ${souLider ? '<button class="btn" id="br-rapida" style="background:#DC2626;color:#fff">PROCURAR PARTIDA</button>' : '<span class="dica" style="color:#FEE2E2">Esperando o líder procurar a partida…</span>'}
+        ${souLider ? '<button class="btn" id="br-rapida" style="background:var(--grad-vermelho);color:#fff;box-shadow:inset 0 1px 0 rgba(255,255,255,.35)">PROCURAR PARTIDA</button>' : '<span class="dica" style="color:#FEE2E2">Esperando o líder procurar a partida…</span>'}
         ${g ? '<button class="btn btn-fraco" id="br-sair-grupo" style="margin-top:6px">Sair do grupo</button>' : ''}</div>
-      <div class="cartao coluna cresce" style="border-color:rgba(251,191,36,.35)"><span class="bebas ouro" style="font-size:34px">SALA COM AMIGOS</span>
+      <div class="cartao coluna cresce" style="border-color:rgba(251,191,36,.35)"><span class="bebas ouro" style="font-size:28px;line-height:1">SALA COM AMIGOS</span>
         <span class="dica">Cria um código: até 40 pessoas. Quem entra junto cai no mesmo time. Você começa quando quiser.</span>
         <span class="cresce"></span><button class="btn btn-ouro" id="br-criar">CRIAR SALA</button></div>
-      <div class="cartao coluna cresce" style="border-color:rgba(96,165,250,.35)"><span class="bebas azul" style="font-size:34px">ENTRAR COM CÓDIGO</span>
+      <div class="cartao coluna cresce" style="border-color:rgba(96,165,250,.35)"><span class="bebas azul" style="font-size:28px;line-height:1">ENTRAR COM CÓDIGO</span>
         <input type="text" id="br-codigo" maxlength="6" placeholder="CÓDIGO" style="font-size:22px;text-transform:uppercase;letter-spacing:.2em">
         <span class="cresce"></span><button class="btn btn-azul" id="br-entrar">ENTRAR</button></div>
     </div><div class="status" id="br-status"></div></div>`), 'ressurgencia');
@@ -1126,6 +1152,24 @@ async function comecarOnline(s) {
 
 // ---------------- fim de partida ----------------
 // Ressurgência: em que lugar o time ficou e os abates do time
+// cartão do XP ganho no fim da partida (fica embaixo, ao lado dos botões)
+function cartaoXpFim(xp, subiu, pct, ganho, detalhe) {
+  return `<div class="cartao linha fim-xp cresce">
+      <span class="insignia">${insignia(xp.depois.patente, 30)}</span>
+      <div class="coluna cresce" style="gap:4px;min-width:0">
+        <div class="linha" style="gap:8px;white-space:nowrap;overflow:hidden"><b>NÍVEL ${xp.depois.nivel}</b>
+          <span class="apagado">${esc(xp.depois.patente.nome)}${xp.depois.divisao ? ' ' + xp.depois.divisao : ''}</span>
+          ${xp.depois.patente !== xp.antes.patente ? '<span class="etiqueta fundo-lendaria">PATENTE NOVA</span>'
+            : subiu ? '<span class="etiqueta" style="background:linear-gradient(180deg,#8BF5B6,#22C55E);color:#04150B">SUBIU</span>' : ''}</div>
+        <span class="barra-xp"><i style="width:${pct}%"></i></span>
+      </div>
+      <div class="coluna" style="gap:1px;align-items:flex-end;font-size:11px;flex:none">
+        <b class="ouro" style="font-size:16px">+${fmt(ganho)} XP</b>
+        <span class="apagado" style="white-space:nowrap">${detalhe}</span>
+      </div>
+    </div>`;
+}
+
 function fimRessurgencia(j) {
   const br = j.br || {};
   const lugar = br.colocacao | 0 || 10;
@@ -1143,32 +1187,19 @@ function fimRessurgencia(j) {
   const cor = lugar === 1 ? '#FCD34D' : lugar <= 3 ? '#86EFAC' : '#FCA5A5';
   const t = mostrar(html(`<div class="tela" style="padding:18px 26px">
     <div class="linha" style="align-items:flex-start">
-      <div class="coluna cresce" style="gap:6px"><span style="font-size:12px;font-weight:800;letter-spacing:2px;color:${cor}">${lugar === 1 ? 'RESSURGÊNCIA · VITÓRIA' : 'RESSURGÊNCIA · SEU TIME FICOU EM'}</span>
+      <div class="coluna cresce" style="gap:6px"><span style="font-size:12px;font-weight:800;letter-spacing:2px;color:${cor};white-space:nowrap">${lugar === 1 ? 'RESSURGÊNCIA · VITÓRIA' : 'SEU TIME FICOU EM'}</span>
         <span class="bebas" style="font-size:42px;line-height:.92;color:${cor};white-space:nowrap">${lugar === 1 ? 'ÚLTIMO TIME DE PÉ' : lugar + 'º LUGAR'}</span>
         <span class="dica">de ${br.totalTimes || 10} times · time ${br.meuTime || 1}</span></div>
       ${numeros}
       <div class="cartao coluna" style="padding:8px 18px;gap:0;align-items:center"><span class="bebas ouro" style="font-size:46px;line-height:1">#${lugar}</span><span class="dica" style="font-size:11px">COLOCAÇÃO</span></div>
     </div>
-    <div class="cartao linha fim-xp">
-      <span class="insignia">${insignia(xp.depois.patente, 34)}</span>
-      <div class="coluna cresce" style="gap:4px">
-        <div class="linha" style="gap:8px;flex-wrap:wrap"><b>${subiu ? 'SUBIU PARA O NÍVEL ' + xp.depois.nivel : 'NÍVEL ' + xp.depois.nivel}</b>
-          <span class="apagado">${esc(xp.depois.patente.nome)}${xp.depois.divisao ? ' ' + xp.depois.divisao : ''}</span>
-          ${xp.depois.patente !== xp.antes.patente ? '<span class="etiqueta fundo-lendaria">PATENTE NOVA</span>' : ''}</div>
-        <span class="barra-xp"><i style="width:${pctXp}%"></i></span>
-      </div>
-      <div class="coluna" style="gap:2px;align-items:flex-end;font-size:12px">
-        <b class="ouro" style="font-size:15px">+${fmt(xpAbates + xpResultado)} XP</b>
-        <span class="apagado">${j.abates | 0} abates: +${fmt(xpAbates)} · ${lugar}º lugar: +${fmt(xpResultado)}</span>
-      </div>
-    </div>
-    <div class="cartao coluna cresce" style="gap:2px;padding:12px;overflow:auto">
-      <div class="linha" style="font-size:11px;font-weight:800;letter-spacing:1px;padding:0 6px;color:#86EFAC"><span class="cresce">SEU TIME</span>
-        <span style="width:58px;text-align:right">ABATES</span><span style="width:58px;text-align:right">QUEDAS</span></div>
-      ${meus.map((p) => `<div class="linha" style="font-size:13px;padding:6px;border-radius:8px;${p.voce ? 'font-weight:800;background:rgba(255,255,255,.12)' : ''}">
-        <span class="cresce">${p.voce ? 'Você' : esc(p.nome)}${p === mvpBR ? ' <span class="mvp">MVP</span>' : ''}</span><b style="width:58px;text-align:right">${p.abates}</b><span class="apagado" style="width:58px;text-align:right">${p.mortes}</span></div>`).join('')}</div>
-    <div class="linha" style="justify-content:flex-end"><button class="btn btn-escuro" id="f-menu" style="height:48px;font-size:14px">Menu inicial</button>
-      <button class="btn btn-ouro" id="f-novo" style="height:48px;font-size:15px;letter-spacing:1px;padding:0 22px">JOGAR DE NOVO</button></div>
+    <div class="cartao coluna cresce fim-tabela br">
+      <div class="linha fim-cab"><span class="cresce">SEU TIME</span><span class="num">ABATES</span><span class="num">QUEDAS</span></div>
+      ${meus.map((p) => `<div class="linha fim-lin ${p.voce ? 'voce' : ''}">
+        <span class="cresce">${p.voce ? 'Você' : esc(p.nome)}${p === mvpBR ? ' <span class="mvp">MVP</span>' : ''}</span><b class="num">${p.abates}</b><span class="apagado num">${p.mortes}</span></div>`).join('')}</div>
+    <div class="linha fim-rodape">
+      ${cartaoXpFim(xp, subiu, pctXp, xpAbates + xpResultado, `${j.abates | 0} abates: +${fmt(xpAbates)} · ${lugar}º lugar: +${fmt(xpResultado)}`)}
+      <button class="btn btn-escuro" id="f-menu">Menu inicial</button><button class="btn btn-ouro fim-principal" id="f-novo">JOGAR DE NOVO</button></div>
   </div>`), 'fim');
   $('#f-menu', t).onclick = telaInicio;
   $('#f-novo', t).onclick = () => telaRessurgencia();
@@ -1190,11 +1221,10 @@ function fimDePartida(j) {
   const pctXp = xp.depois.precisa ? Math.round(100 * xp.depois.noNivel / xp.depois.precisa) : 100;
   const tabela = (tm) => {
     const l = (j.jogadores || []).filter((p) => p.time === tm).sort((a, b) => b.abates - a.abates);
-    return `<div class="cartao coluna cresce" style="background:${tm ? '#2A1C08' : '#0F1D36'};gap:2px;padding:12px 12px">
-      <div class="linha" style="font-size:11px;font-weight:800;letter-spacing:1px;padding:0 6px"><span class="cresce" style="color:${tm ? '#FCD34D' : '#93C5FD'}">${tm ? 'BANDIDOS' : 'POLÍCIA'}</span>
-        <span style="width:58px;text-align:right;color:${tm ? '#FCD34D' : '#93C5FD'}">ABATES</span><span style="width:58px;text-align:right;color:${tm ? '#FCD34D' : '#93C5FD'}">MORTES</span></div>
-      ${l.map((p) => `<div class="linha" style="font-size:13px;padding:6px;border-radius:8px;${p.voce ? 'font-weight:800;background:rgba(255,255,255,.12)' : ''}">
-        <span class="cresce">${p.voce ? 'Você' : esc(p.nome)}${p === mvp ? ' <span class="mvp">MVP</span>' : ''}</span><b style="width:58px;text-align:right">${p.abates}</b><span class="apagado" style="width:58px;text-align:right">${p.mortes}</span></div>`).join('')}</div>`;
+    return `<div class="cartao coluna cresce fim-tabela ${tm ? 'ban' : 'pol'}">
+      <div class="linha fim-cab"><span class="cresce">${tm ? 'BANDIDOS' : 'POLÍCIA'}</span><span class="num">ABATES</span><span class="num">MORTES</span></div>
+      ${l.map((p) => `<div class="linha fim-lin ${p.voce ? 'voce' : ''}">
+        <span class="cresce">${p.voce ? 'Você' : esc(p.nome)}${p === mvp ? ' <span class="mvp">MVP</span>' : ''}</span><b class="num">${p.abates}</b><span class="apagado num">${p.mortes}</span></div>`).join('')}</div>`;
   };
   const corV = venceu === 1 ? '#FCD34D' : '#60A5FA';
   const t = mostrar(html(`<div class="tela" style="padding:18px 26px">
@@ -1204,23 +1234,12 @@ function fimDePartida(j) {
       ${numeros}
       <div class="coluna" style="align-items:flex-end;gap:4px"><div class="cartao linha" style="padding:8px 18px;gap:14px"><span class="bebas" style="font-size:46px;color:#60A5FA">${sc[0]}</span><span class="dica">x</span><span class="bebas ouro" style="font-size:46px">${sc[1]}</span></div></div>
     </div>
-    <div class="cartao linha fim-xp">
-      <span class="insignia">${insignia(xp.depois.patente, 34)}</span>
-      <div class="coluna cresce" style="gap:4px">
-        <div class="linha" style="gap:8px;flex-wrap:wrap"><b>${subiu ? 'SUBIU PARA O NÍVEL ' + xp.depois.nivel : 'NÍVEL ' + xp.depois.nivel}</b>
-          <span class="apagado">${esc(xp.depois.patente.nome)}${xp.depois.divisao ? ' ' + xp.depois.divisao : ''}</span>
-          ${xp.depois.patente !== xp.antes.patente ? '<span class="etiqueta fundo-lendaria">PATENTE NOVA</span>' : ''}</div>
-        <span class="barra-xp"><i style="width:${pctXp}%"></i></span>
-      </div>
-      <div class="coluna" style="gap:2px;align-items:flex-end;font-size:12px">
-        <b class="ouro" style="font-size:15px">+${fmt(xpAbates + xpResultado)} XP</b>
-        <span class="apagado">${j.abates | 0} abates: +${fmt(xpAbates)} · ${venceu === time ? 'vitória' : venceu < 0 ? 'empate' : 'derrota'}: +${fmt(xpResultado)}</span>
-      </div>
-    </div>
-    <div class="linha cresce" style="align-items:flex-start;gap:12px;overflow:auto">${tabela(0)}${tabela(1)}</div>
-    <div class="linha" style="justify-content:flex-end">${s
-      ? '<button class="btn btn-escuro" id="f-sair" style="height:48px">Sair da sala</button><button class="btn btn-ouro" id="f-volta" style="height:48px;font-size:15px;letter-spacing:1px">VOLTAR À SALA</button>'
-      : '<button class="btn btn-escuro" id="f-menu" style="height:48px;font-size:14px">Menu inicial</button><button class="btn btn-ouro" id="f-novo" style="height:48px;font-size:15px;letter-spacing:1px;padding:0 22px">JOGAR DE NOVO</button>'}</div>
+    <div class="linha cresce fim-tabelas">${tabela(0)}${tabela(1)}</div>
+    <div class="linha fim-rodape">
+      ${cartaoXpFim(xp, subiu, pctXp, xpAbates + xpResultado, `${j.abates | 0} abates: +${fmt(xpAbates)} · ${venceu === time ? 'vitória' : venceu < 0 ? 'empate' : 'derrota'}: +${fmt(xpResultado)}`)}
+      ${s
+      ? '<button class="btn btn-escuro" id="f-sair">Sair da sala</button><button class="btn btn-ouro fim-principal" id="f-volta">VOLTAR À SALA</button>'
+      : '<button class="btn btn-escuro" id="f-menu">Menu inicial</button><button class="btn btn-ouro fim-principal" id="f-novo">JOGAR DE NOVO</button>'}</div>
   </div>`), 'fim');
   if (s) { $('#f-sair', t).onclick = () => { sairDaSala(); telaInicio(); }; $('#f-volta', t).onclick = () => { s.voltar(); telaSala(); }; }
   else { $('#f-menu', t).onclick = telaInicio; $('#f-novo', t).onclick = () => telaRoupa(time); }

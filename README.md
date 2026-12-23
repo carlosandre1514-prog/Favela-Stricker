@@ -99,7 +99,12 @@ servidor do jogo grava — com a conta de serviço, que passa por cima das regra
       "$codigo": { ".read": "auth != null", ".write": "auth != null" }
     },
     "usuarios": {
-      "$uid": { ".read": "auth != null && auth.uid === $uid", ".write": "auth != null && auth.uid === $uid" }
+      "$uid": {
+        ".read": "auth != null && auth.uid === $uid",
+        "moedas": { ".write": false },
+        "itens": { ".write": false },
+        "$campo": { ".write": "auth != null && auth.uid === $uid" }
+      }
     },
     "ids": {
       "$id": {
@@ -173,10 +178,17 @@ servidor do jogo grava — com a conta de serviço, que passa por cima das regra
 
 Os mesmos textos estão em `docs/regras_firebase.json`.
 
+**Moedas e itens só pelo servidor (desde a 0.86):** o celular não grava mais `usuarios/<uid>/moedas` nem
+`usuarios/<uid>/itens` — a compra de skin com moedas (`POST /api/social/comprar`), os presentes e a entrega das compras
+do site (`/api/loja/confirmar`) são feitos pelo servidor do jogo com a conta de serviço. As regras acima recusam essas
+duas partes vindas do celular (ninguém consegue dar moedas para si mesmo). Publique estas regras quando os jogadores já
+estiverem na 0.86: o APK antigo (0.85 ou menos) grava a conta inteira de uma vez e, com elas, para de salvar.
+
 ### Servidor do jogo (Render) — variáveis para chat e presentes
 
 - `FIREBASE_SERVICE_ACCOUNT`: o JSON inteiro da conta de serviço (Firebase → Configurações do projeto → Contas de
-  serviço → Gerar nova chave privada). Sem ela os **presentes** ficam desligados (o jogo avisa); o chat funciona.
+  serviço → Gerar nova chave privada). Sem ela os **presentes**, a **compra de skins com moedas** e a **entrega das
+  compras do site** ficam desligados (o jogo avisa; nenhum pedido é confirmado sem entregar); o chat funciona.
 - `MODERADORES` (opcional): IDs de 9 dígitos de quem modera o chat global, separados por vírgula. No chat:
   `/calar ID minutos`, `/liberar ID`, `/apagar número`.
 - `PAINEL_CHAVE`: a chave do projeto no painel de métricas (painel → Apps conectados → a chave `pnl_…`). Sem ela as

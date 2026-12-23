@@ -46,7 +46,7 @@ const armaInicial = (time) => {
 
 // Armas giratórias da loja (tools/recortar_giro.py: giro/<arma>_<skin>.webp, quadros lado a lado): tamanho de cada
 // quadro. A skin sem tira usa a foto parada (armas/<arma>_<skin>.png).
-const GIRO = {"ak47_cosmica":{"altura":138,"largura":400,"quadros":24},"ak47_deserto":{"altura":132,"largura":400,"quadros":24},"ak47_dourada":{"altura":132,"largura":400,"quadros":24},"ak47_dragao":{"altura":132,"largura":400,"quadros":24},"ak47_dragao_azul":{"altura":132,"largura":400,"quadros":24},"m4a1_dragao_raio":{"altura":150,"largura":400,"quadros":24},"m4a1_mitica":{"altura":153,"largura":400,"quadros":24},"m4a1_neon":{"altura":143,"largura":400,"quadros":24},"m4a1_urbana":{"altura":143,"largura":400,"quadros":24},"smg_mecha_zero":{"altura":160,"largura":354,"quadros":24}};
+const GIRO = {"ak47_cosmica":{"altura":160,"largura":331,"quadros":24},"ak47_deserto":{"altura":132,"largura":400,"quadros":24},"ak47_dourada":{"altura":132,"largura":400,"quadros":24},"ak47_dragao":{"altura":132,"largura":400,"quadros":24},"ak47_dragao_azul":{"altura":132,"largura":400,"quadros":24},"m4a1_dragao_raio":{"altura":150,"largura":400,"quadros":24},"m4a1_mitica":{"altura":153,"largura":400,"quadros":24},"m4a1_neon":{"altura":143,"largura":400,"quadros":24},"m4a1_urbana":{"altura":143,"largura":400,"quadros":24},"smg_mecha_zero":{"altura":160,"largura":354,"quadros":24}};
 
 const PACOTES = [
   { moedas: 100, bonus: 0, preco: 'R$ 4,99' },
@@ -172,10 +172,12 @@ function salvarConfig() { guardado.set('config', config); }
 const MOEDAS_INICIAIS = 0;
 const conta = {
   get moedas() { return guardado.get('moedas', MOEDAS_INICIAIS); },
-  set moedas(v) { guardado.set('moedas', Math.max(0, Math.round(v))); salvarConta(); },
+  // moedas e itens da conta: quem grava é o servidor (compras, presentes, entregas da loja); aqui só guarda o que ele
+  // devolveu, para mostrar (o celular não grava mais moedas nem itens no banco: docs/regras_firebase.json)
+  set moedas(v) { guardado.set('moedas', Math.max(0, Math.round(Number(v) || 0))); },
   itens() { return new Set(guardado.get('itens', [])); },
   tem(id, preco) { return preco === 0 || this.itens().has(id); },
-  ganhar(id) { const s = this.itens(); s.add(id); guardado.set('itens', [...s]); salvarConta(); },
+  ganhar(id) { const s = this.itens(); s.add(id); guardado.set('itens', [...s]); },
   temRoupa(r) { return this.tem('skin:' + r.key, r.preco); },
   temSkinArma(s) { return this.tem(`skin_arma:${s.arma}:${s.key}`, s.preco); },
   nome() { return guardado.get('nome', 'Jogador'); },
@@ -322,10 +324,9 @@ class Firebase {
 let fb = null;
 const novoFirebase = () => (CONFIG.firebase && CONFIG.firebase.apiKey ? new Firebase(CONFIG.firebase.apiKey, CONFIG.firebase.databaseURL) : null);
 
+// o que o celular grava na conta (moedas e itens não: só o servidor grava, e as regras do banco recusam do celular)
 function contaJson() {
-  const itens = {};
-  for (const i of conta.itens()) itens[i.replace(/:/g, '|')] = true;  // ':' não pode em chave do Firebase
-  return { nome: conta.nome(), moedas: conta.moedas, xp: conta.xp, itens, opacidadeHud: config.opacidadeHud,
+  return { nome: conta.nome(), xp: conta.xp, opacidadeHud: config.opacidadeHud,
     carreira: conta.carreira(), titulo: guardado.get('titulo', 'novato'), corCartao: guardado.get('cor_cartao', 'noite'), atualizado: { '.sv': 'timestamp' } };
 }
 let salvando = null;
@@ -347,10 +348,10 @@ async function carregarConta() {
       guardado.set('xp', 0);
       guardado.set('carreira', { ...CARREIRA0 }); guardado.set('historico', []);  // nada da conta anterior do aparelho
       guardado.set('titulo', 'novato'); guardado.set('cor_cartao', 'noite');
-      await fb.put('usuarios/' + fb.uid, contaJson());
+      await fb.patch('usuarios/' + fb.uid, contaJson());  // (PATCH: as regras só deixam gravar campo por campo)
       return;
     }
-    guardado.set('moedas', r.dado.moedas ?? conta.moedas);
+    guardado.set('moedas', Math.max(0, Number(r.dado.moedas) || 0));  // o saldo é o da conta (nunca o do aparelho)
     guardado.set('xp', Math.max(conta.xp, r.dado.xp | 0));  // XP só sobe (não perde o que foi feito sem internet)
     guardado.set('itens', Object.keys(r.dado.itens || {}).map((k) => k.replace(/\|/g, ':')));
     if (r.dado.nome) guardado.set('nome', r.dado.nome);

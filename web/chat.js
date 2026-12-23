@@ -248,7 +248,8 @@ async function escolherAmigoParaPresente(skin) {
     b.disabled = false;
   };
 }
-// abrir um presente recebido: a skin entra no inventário (e marca como recebido)
+// abrir um presente recebido: a skin (que o servidor já gravou na conta ao mandar) aparece no inventário e o presente
+// fica marcado como recebido
 async function abrirPresente(id) {
   const p = chat.presentes[id];
   if (!p || p.estado !== 'pendente') return;

@@ -465,7 +465,8 @@ int createCharacter(Engine* e, const CharacterParams& p, glm::vec3 pos, float ya
                 const size_t n = std::strlen(suf);
                 if (base.size() > n && base.compare(base.size() - n, n, suf) == 0) { base.resize(base.size() - n); break; }
             }
-            const ModeloLido& lg = lerModelo(e, base + "_longe");
+            const std::string nomeLonge = base + "_longe";
+            const ModeloLido& lg = lerModelo(e, nomeLonge);  // referência para o cache (std::map): não fica pendurada
             if (!lg.v.empty() && lg.idx.size() < mb.idx.size()) {
                 meshLonge = e->renderer.createMesh(lg.v.data(), uint32_t(lg.v.size()), lg.idx.data(), uint32_t(lg.idx.size()), true);
             } else {
@@ -1086,21 +1087,21 @@ static void segurarArmas(Engine* e, float dt) {
         const bool pistol = c.weaponKind == WK_Pistol;
         bool armed = false;
         if (pistol)
-            for (int k : {CC_Pistol + AP_Run, CC_Pistol + AP_Aim, CC_Pistol + AP_AimWalk})
+            for (int k : {int(CC_Pistol) + AP_Run, int(CC_Pistol) + AP_Aim, int(CC_Pistol) + AP_AimWalk})
                 armed |= c.clipMap[k] >= 0 && a->clipIndex == c.clipMap[k] && !a->posing && !a->preview;
         else
-            for (int k : {CC_Rifle + AP_Idle, CC_Rifle + AP_Walk, CC_Rifle + AP_Run, CC_Rifle + AP_Aim, CC_Rifle + AP_AimWalk, int(CC_RifleBack),
+            for (int k : {int(CC_Rifle) + AP_Idle, int(CC_Rifle) + AP_Walk, int(CC_Rifle) + AP_Run, int(CC_Rifle) + AP_Aim, int(CC_Rifle) + AP_AimWalk, int(CC_RifleBack),
                           int(CC_RifleLeft), int(CC_RifleRight), int(CC_RifleFire), int(CC_Jump), int(CC_CrouchWalk)})
                 armed |= c.clipMap[k] >= 0 && a->clipIndex == c.clipMap[k] && !a->posing && !a->preview;
         // recarregando correndo: a animação continua a de correr (não a de recarregar); as mãos ficam na arma (antes
         // soltavam e os braços balançavam atravessando a arma) e a esquerda vai ao pente e volta
-        const bool correndo = c.clipMap[CC_Rifle + AP_Run] >= 0 && a->clipIndex == c.clipMap[CC_Rifle + AP_Run];
+        const bool correndo = c.clipMap[int(CC_Rifle) + AP_Run] >= 0 && a->clipIndex == c.clipMap[int(CC_Rifle) + AP_Run];
         const bool recarregaCorrendo = c.reloadTimer > 0.f && correndo && !pistol;
         bool want = armed && !c.dying && c.kitUso < 0.f && (c.reloadTimer <= 0.f || recarregaCorrendo || c.cartucho);
         c.supportW = want ? std::min(1.f, c.supportW + dt * 6.f) : std::max(0.f, c.supportW - dt * 6.f);
         // mirando com arma longa: a arma sobe até o olho (bochecha na coronha, coronha no ombro)
         // primeira pessoa: atirar sem mirar só aponta a arma (no ombro); mirar leva a alça de mira ao olho
-        const bool running = c.clipMap[CC_Rifle + AP_Run] >= 0 && a->clipIndex == c.clipMap[CC_Rifle + AP_Run];
+        const bool running = c.clipMap[int(CC_Rifle) + AP_Run] >= 0 && a->clipIndex == c.clipMap[int(CC_Rifle) + AP_Run];
         bool raise = want && (c.aimHold || c.aimTimer > 0.f) && !running && (!pistol || c.firstPerson);
         bool ads = raise && (c.firstPerson ? c.aimHold : !pistol);
         c.raiseW = raise ? std::min(1.f, c.raiseW + dt * 9.f) : std::max(0.f, c.raiseW - dt * 7.f);
@@ -1404,7 +1405,6 @@ static void usarKit(Engine* e) {
         const glm::quat qt = glm::normalize(qb * glm::angleAxis(-glm::radians(108.f) * abre, glm::vec3(1.f, 0.f, 0.f)));
         const glm::vec3 dobradica = centro + qb * (glm::vec3(0.f, kH, -kW * 0.5f) * tam);
         auto naBase = [&](glm::vec3 l) { return centro + qb * (l * tam); };
-        auto naTampa = [&](glm::vec3 l) { return dobradica + qt * (l * tam); };
         auto colocar = [&](GameObject* g, glm::vec3 p, glm::quat q, float sc) {
             g->transform.position = p; g->transform.rotation = q; g->transform.scale = glm::vec3(sc);
             g->transform.markDirty();
@@ -2451,11 +2451,6 @@ void castSpell(Engine* e, int element) {
 // O artefato mostra a arma 2,3 vezes maior (ESC); aqui as medidas dele viram espaço do modelo dividindo por 2,3.
 namespace {
 constexpr float kEsc = 2.3f;
-float suave(float a, float b, float x) { const float t = std::clamp((x - a) / (b - a), 0.f, 1.f); return t * t * (3.f - 2.f * t); }
-glm::vec3 hsl(float h, float s, float l) {
-    auto f = [&](float n) { const float k = std::fmod(n + h * 12.f, 12.f), a = s * std::min(l, 1.f - l); return l - a * std::max(-1.f, std::min({k - 3.f, 9.f - k, 1.f})); };
-    return glm::vec3(f(0.f), f(8.f), f(4.f));
-}
 glm::vec3 srgbLin(glm::vec3 c) { return glm::pow(c, glm::vec3(2.2f)); }
 // um ponto da superfície (pontos tirados do modelo), no mundo, com a normal
 bool pontoEnergia(const Emitter& em, Rng& r, const glm::mat4& M, glm::vec3& p, glm::vec3& n) {
@@ -2974,19 +2969,6 @@ void drawEffectsOverlay(Engine* e, const glm::mat4& vp, bool editor) {
 }
 
 // ---------------- modelo importado -> personagem ----------------
-// procura nas animações do próprio modelo (com retarget, elas ficam depois das do motor)
-static int findClip(const Animator* a, std::initializer_list<const char*> keys) {
-    int from = a->retarget ? a->refCount : 0;
-    for (int i = from; i < a->clipCount; ++i) {
-        const AnimationClip* c = a->clipAt(i);
-        if (!c) continue;
-        std::string n = c->name;
-        for (auto& ch : n) ch = char(std::tolower((unsigned char)ch));
-        if (n.find("arma") != std::string::npos) continue;  // variantes armadas do motor
-        for (const char* k : keys) if (n.find(k) != std::string::npos) return i;
-    }
-    return -1;
-}
 
 }  // namespace eng
 

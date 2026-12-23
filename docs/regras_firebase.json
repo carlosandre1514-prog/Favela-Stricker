@@ -9,7 +9,9 @@
     "usuarios": {
       "$uid": {
         ".read": "auth != null && auth.uid === $uid",
-        ".write": "auth != null && auth.uid === $uid"
+        "moedas": { ".write": false },
+        "itens": { ".write": false },
+        "$campo": { ".write": "auth != null && auth.uid === $uid" }
       }
     },
     "ids": {
